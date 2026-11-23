@@ -107,6 +107,7 @@ def main():
     import radiance_inkling2_mxfp4dense as dense
     import gptq_mx4
 
+    from transformers import AutoTokenizer
     from vllm import LLM, SamplingParams
     from vllm.inputs import TokensPrompt
 
@@ -115,7 +116,7 @@ def main():
     llm = LLM(a.model, enforce_eager=True, max_model_len=a.max_len + 64, gpu_memory_utilization=a.util,
               limit_mm_per_prompt={"image": 0}, enable_prefix_caching=False, max_num_batched_tokens=2048,
               max_num_seqs=8, served_model_name="inkling")
-    tok = llm.get_tokenizer()
+    tok = AutoTokenizer.from_pretrained(a.model)  # the HF tokenizer + chat template, checked against the real prompts on CPU
 
     def encode(messages):  # the model's own chat template, as text -> ids (apply_chat_template's return type varies)
         return tok.encode(tok.apply_chat_template(canonical(messages), tokenize=False, add_generation_prompt=False),
