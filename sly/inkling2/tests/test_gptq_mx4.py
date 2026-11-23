@@ -108,3 +108,47 @@ def test_rows_without_calibration_fall_back_to_rtn():
     packed, scale = gptq_mx4.gptq_weight(w, {(0, 16): h})
     p0, s0, _ = dense.quantize_mxfp4(w[16:], clip="rtn")
     assert torch.equal(packed[16:], p0) and torch.equal(scale[:, 16:], s0)
+
+
+# ---- whole-model driver (what calibrate.py runs inside the vLLM process) -----------------------------
+
+def correlated(tokens, k, seed):
+    g = torch.Generator().manual_seed(seed)
+    return (torch.randn(tokens, 8, generator=g) @ torch.randn(8, k, generator=g)
+            + 0.1 * torch.randn(tokens, k, generator=g)).to(torch.bfloat16)
+
+
+def test_quantize_model_writes_an_artifact_the_loader_reads_and_beats_rtn(tmp_path):
+    import test_mxfp4dense_gptq as lt
+    from test_mxfp4dense import K, QROWS, QSIDE, FakeTarget
+    m = lt.collecting()
+    model = FakeTarget()
+    m.process_target(model)
+    for i, layer in enumerate(model.layers):
+        x = correlated(1500, K, i)
+        m.mxfp4_dense_linear(x, layer.qkvr.weight)                     # the shared-input call
+        m.mxfp4_dense_linear(x, layer.qkvr.weight[QSIDE:QSIDE + 32])   # a separate k slice
+        m.mxfp4_dense_linear(correlated(1500, 192, 10 + i), layer.wo_ud.weight)
+    m.mxfp4_dense_head(model.lm_head.weight, correlated(1500, K, 20), torch.float32)
+    report = gptq_mx4.quantize_model(model, m.hessians(), tmp_path)
+    names = {n for n, *_ in dense.target_weights(model)}
+    assert set(report) == names == {"layers.0.qkvr.weight", "layers.0.wo_ud.weight", "layers.1.qkvr.weight",
+                                    "layers.1.wo_ud.weight", "lm_head.weight"}
+    for name, r in report.items():
+        assert r["relH_gptq"] < r["relH_rtn"], (name, r)
+    # the loader takes the codes for exactly these names
+    s = lt.serving(tmp_path)
+    s.process_target(FakeTarget())
+    for name in names:
+        assert s._codes_for(name, tuple(dict((n, p) for n, p, *_ in dense.target_weights(model))[name].shape),
+                            torch.device("cpu")) is not None
+
+
+def test_quantize_model_skips_weights_that_saw_no_input(tmp_path):
+    import test_mxfp4dense_gptq as lt
+    from test_mxfp4dense import FakeTarget
+    m = lt.collecting()
+    model = FakeTarget()
+    m.process_target(model)
+    report = gptq_mx4.quantize_model(model, {}, tmp_path)
+    assert report == {}  # nothing calibrated: no file claims weights it did not see

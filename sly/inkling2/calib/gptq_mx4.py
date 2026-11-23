@@ -116,18 +116,63 @@ def segments(n: int, calls):
     return out
 
 
+def _segment_hessians(n: int, hessians: dict):
+    """[(first row, rows, summed H or None when no call covered the rows)] of a weight with n rows."""
+    calls = list(hessians)
+    for r0, m, cover in segments(n, calls):
+        yield r0, m, (sum(hessians[calls[i]].float() for i in cover) if cover else None)
+
+
 @torch.no_grad()
 def gptq_weight(w: torch.Tensor, hessians: dict, **kw):
     """`hessians` = {(first row, rows): H} recorded on weight `w`. Rows no call covered fall back to RTN."""
-    calls = list(hessians)
     packed, scale = [], []
-    for r0, m, cover in segments(w.shape[0], calls):
-        if cover:
-            h = sum(hessians[calls[i]].to(w.device).float() for i in cover)
-            p, s = gptq_mx4(w[r0:r0 + m], h, **kw)
+    for r0, m, h in _segment_hessians(w.shape[0], hessians):
+        if h is not None:
+            p, s = gptq_mx4(w[r0:r0 + m], h.to(w.device), **kw)
         else:
             sys.stderr.write(f"gptq_mx4: rows {r0}..{r0 + m} saw no calibration input, RTN\n")
             p, s, _ = dense.quantize_mxfp4(w[r0:r0 + m], clip=kw.get("clip", "rtn"))
         packed.append(p)
         scale.append(s)
     return torch.cat(packed), torch.cat(scale, dim=1)
+
+
+@torch.no_grad()
+def h_error(w: torch.Tensor, packed: torch.Tensor, scale: torch.Tensor, hessians: dict, rows: int = 8192) -> float:
+    """Output error of the codes in the calibration metric: sum_r (w_r - q_r) H (w_r - q_r)^T over sum_r w_r H w_r^T."""
+    num = den = 0.0
+    for r0, m, h in _segment_hessians(w.shape[0], hessians):
+        if h is None:
+            continue
+        h = h.to(w.device)
+        for a in range(r0, r0 + m, rows):
+            b = min(a + rows, r0 + m)
+            wc = w[a:b].float()
+            e = wc - dense.dequant_mxfp4(packed[a:b], scale[:, a:b]).float()
+            num += ((e @ h) * e).sum().item()
+            den += ((wc @ h) * wc).sum().item()
+    return num / den
+
+
+@torch.no_grad()
+def quantize_model(model, hessians: dict, out, clip: str = "rtn", damp: float = 0.01) -> dict:
+    """GPTQ every target weight of `model` that saw calibration input (`hessians` from
+    radiance_inkling2_mxfp4dense.hessians()), write <out>/dense.safetensors, return {name: {relH_gptq, relH_rtn}}
+    (relH = output error in the calibration metric, relative to the weight's own output energy)."""
+    tensors, report = {}, {}
+    for name, p, _, _ in dense.target_weights(model):
+        hs = hessians.get(name)
+        if not hs:
+            sys.stderr.write(f"gptq_mx4: {name} saw no calibration input, left to RTN at load\n")
+            continue
+        w = p.data
+        packed, scale = gptq_weight(w, hs, clip=clip, damp=damp)
+        rp, rs, _ = dense.quantize_mxfp4(w, clip="rtn")
+        report[name] = {"relH_gptq": h_error(w, packed, scale, hs), "relH_rtn": h_error(w, rp, rs, hs)}
+        tensors[name] = (packed.cpu(), scale.cpu())
+        sys.stderr.write(f"gptq_mx4: {name} {tuple(w.shape)} relH gptq {report[name]['relH_gptq']:.4f} "
+                         f"rtn {report[name]['relH_rtn']:.4f}\n")
+    if tensors:
+        dense.save_codes(out, tensors)
+    return report

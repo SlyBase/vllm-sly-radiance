@@ -78,3 +78,14 @@ def vllm_shim():
         sys.modules.pop(n, None)
     for n in [k for k in sys.modules if k.startswith("radiance_inkling2")]:
         sys.modules.pop(n, None)
+
+
+@pytest.fixture(autouse=True)
+def restore_inkling2_env():
+    """Tests flip RADIANCE_INKLING2_* knobs through os.environ (module-level constants read at import): put the
+    environment back after each test so a knob one test set never reaches the next file."""
+    saved = {k: v for k, v in os.environ.items() if k.startswith(("RADIANCE_INKLING2", "RADIANCE_MXFP4"))}
+    yield
+    for k in [k for k in os.environ if k.startswith(("RADIANCE_INKLING2", "RADIANCE_MXFP4"))]:
+        del os.environ[k]
+    os.environ.update(saved)
