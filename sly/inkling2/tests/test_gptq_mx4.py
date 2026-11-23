@@ -166,3 +166,13 @@ def test_result_does_not_depend_on_the_torch_default_dtype():
     finally:
         torch.set_default_dtype(torch.float32)
     assert torch.equal(got[0], want[0]) and torch.equal(got[1], want[1])
+
+
+def test_block_size_is_only_batching():
+    """GPTQ's lazy block updates are an exact reorganisation: one block over all columns gives the same codes
+    (a few ties may round differently in fp32), so dropping the propagation between blocks must show."""
+    w, _, h = toy_layer(n=32, k=256, seed=9)
+    a = gptq_mx4.gptq_mx4(w, h, block=128)
+    b = gptq_mx4.gptq_mx4(w, h, block=256)
+    assert (a[0] == b[0]).float().mean() > 0.995
+    assert gptq_mx4.h_error(w, *a, {(0, 32): h}) == pytest.approx(gptq_mx4.h_error(w, *b, {(0, 32): h}), rel=0.02)

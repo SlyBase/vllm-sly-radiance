@@ -78,7 +78,7 @@ def test_scale_search_is_never_worse_than_the_plain_six_rule():
     w = mxfp8_dequant(q, s)
     best = ref_dequant_nvfp4(*experts4.convert_experts(q, s))
     plain = ref_dequant_nvfp4(*experts4.convert_experts(q, s, search=False))
-    assert (best - w).square().sum() <= (plain - w).square().sum()
+    assert (best - w).square().sum() < 0.95 * (plain - w).square().sum()  # the search is worth it, not a tie
 
 
 def test_low_nibble_is_the_even_column():

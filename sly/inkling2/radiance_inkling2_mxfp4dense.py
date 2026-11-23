@@ -440,7 +440,7 @@ def process_target(model) -> None:
 @torch.no_grad()
 def _collect(x: torch.Tensor, weight: torch.Tensor) -> None:
     ent = _NAMES.get(_key(weight))
-    if ent is None or x.shape[-1] != weight.shape[1]:
+    if ent is None:
         return
     x2 = x.reshape(-1, x.shape[-1])
     h = _H.setdefault(ent[0], {}).get(ent[1:])
