@@ -152,3 +152,17 @@ def test_quantize_model_skips_weights_that_saw_no_input(tmp_path):
     m.process_target(model)
     report = gptq_mx4.quantize_model(model, {}, tmp_path)
     assert report == {}  # nothing calibrated: no file claims weights it did not see
+
+
+def test_result_does_not_depend_on_the_torch_default_dtype():
+    """vLLM leaves bf16 as the process default dtype; the quantizer runs in that process (calibrate.py) and
+    must not silently build its helper tensors in bf16."""
+    w, _, h = toy_layer(n=32, k=128, seed=8)
+    want = gptq_mx4.gptq_mx4(w, h, clip="mse")
+    torch.set_default_dtype(torch.bfloat16)
+    try:
+        got = gptq_mx4.gptq_mx4(w, h, clip="mse")
+        assert gptq_mx4.h_error(w, *got, {(0, 32): h}) == pytest.approx(gptq_mx4.h_error(w, *want, {(0, 32): h}))
+    finally:
+        torch.set_default_dtype(torch.float32)
+    assert torch.equal(got[0], want[0]) and torch.equal(got[1], want[1])

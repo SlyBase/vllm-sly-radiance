@@ -23,7 +23,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import radiance_inkling2_mxfp4dense as dense  # noqa: E402  the RTN quantizer = the format's definition
 
 GROUP = 32
-_E2M1 = torch.tensor(dense._E2M1)
+# explicit fp32 everywhere: vLLM leaves bf16 as the process default dtype, and this runs in that process
+_E2M1 = torch.tensor(dense._E2M1, dtype=torch.float32)
 
 
 def inverse_cholesky(h: torch.Tensor, damp: float) -> torch.Tensor:
@@ -64,7 +65,7 @@ def _gptq_rows(w: torch.Tensor, u: torch.Tensor, clip: str, block: int):
     e8 = torch.empty((n, k // GROUP), dtype=torch.uint8, device=w.device)
     for i1 in range(0, k, block):
         i2 = min(i1 + block, k)
-        w1, err1, u1 = w[:, i1:i2].clone(), torch.zeros(n, i2 - i1, device=w.device), u[i1:i2, i1:i2]
+        w1, err1, u1 = w[:, i1:i2].clone(), torch.zeros(n, i2 - i1, dtype=torch.float32, device=w.device), u[i1:i2, i1:i2]
         e = None
         for i in range(i2 - i1):
             if (i1 + i) % GROUP == 0:  # a new group: scale from the weights as updated so far

@@ -82,3 +82,31 @@ def test_category_without_enough_rows_just_contributes_less():
 def test_unknown_weight_category_is_an_error():
     with pytest.raises(ValueError, match="nope"):
         calibrate.build_calibration(rows(), {"nope": 1.0}, encode, 1000, 256, 0)
+
+
+def test_tool_call_arguments_are_parsed_for_the_chat_template():
+    """The model's chat template refuses JSON-string tool arguments ("canonicalize upstream"): vLLM's server parses
+    them, the offline tokenizer path has to as well."""
+    msgs = [{"role": "assistant", "content": None,
+             "tool_calls": [{"id": "1", "type": "function", "function": {"name": "f", "arguments": '{"a": 1}'}}]},
+            {"role": "tool", "content": "ok", "tool_call_id": "1"}]
+    out = calibrate.canonical(msgs)
+    assert out[0]["tool_calls"][0]["function"]["arguments"] == {"a": 1}
+    assert msgs[0]["tool_calls"][0]["function"]["arguments"] == '{"a": 1}'     # the input is not modified
+    assert out[1] == msgs[1]
+    already = [{"role": "assistant", "tool_calls": [{"function": {"name": "f", "arguments": {"a": 1}}}]}]
+    assert calibrate.canonical(already) == already
+    broken = [{"role": "assistant", "tool_calls": [{"function": {"name": "f", "arguments": "{not json"}}]}]
+    assert calibrate.canonical(broken)[0]["tool_calls"][0]["function"]["arguments"] == "{not json"  # left alone
+
+
+def test_a_row_the_template_rejects_is_skipped_not_fatal():
+    bad = {"id": "bad", "cat": "code", "messages": [{"role": "user", "content": "BAD"}]}
+
+    def picky(messages):
+        if messages[0]["content"] == "BAD":
+            raise ValueError("template error")
+        return encode(messages)
+
+    wins = calibrate.build_calibration(rows(n_per_cat=5) + [bad], W, picky, 10**9, 256, 0, with_row=True)
+    assert wins and all(r["id"] != "bad" for r, _ in wins)

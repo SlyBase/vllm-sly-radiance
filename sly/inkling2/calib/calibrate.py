@@ -12,6 +12,7 @@ error. Nothing from the calibration data is written out except the Hessians (<ou
 excluded from the calibration set. The data never goes into the repo.
 """
 import argparse
+import copy
 import json
 import os
 import random
@@ -23,6 +24,21 @@ from pathlib import Path
 WEIGHTS = {"code": 0.28, "file_edit": 0.18, "agent": 0.20, "tool_json": 0.10, "json": 0.05, "reasoning": 0.05,
            "chat": 0.05, "german": 0.05, "prose": 0.02, "summarize": 0.02}
 MIN_WINDOW = 32  # a truncated last window shorter than this is dropped
+
+
+def canonical(messages):
+    """Copy of `messages` with JSON-string tool-call arguments parsed (the model's chat template refuses strings;
+    vLLM's server parses them before templating, the offline tokenizer path has to do it itself)."""
+    out = copy.deepcopy(messages)
+    for m in out:
+        for call in m.get("tool_calls") or []:
+            fn = call.get("function", {})
+            if isinstance(fn.get("arguments"), str):
+                try:
+                    fn["arguments"] = json.loads(fn["arguments"])
+                except ValueError:
+                    pass
+    return out
 
 
 def build_calibration(rows, weights, encode, budget, max_len, seed, exclude_ids=(), exclude_sessions=(),
@@ -45,7 +61,11 @@ def build_calibration(rows, weights, encode, budget, max_len, seed, exclude_ids=
         for row in pool:
             if left < MIN_WINDOW:
                 break
-            ids = encode(row["messages"])
+            try:
+                ids = encode(row["messages"])
+            except Exception as e:  # noqa: BLE001  one row the template rejects must not lose the run
+                sys.stderr.write(f"calibrate: skipped {row['id']}: {e!r}\n")
+                continue
             wins = [ids[:max_len]]
             if len(ids) > 2 * max_len:
                 start = rng.randrange(max_len, len(ids) - max_len + 1)
@@ -98,7 +118,7 @@ def main():
     tok = llm.get_tokenizer()
 
     def encode(messages):  # the model's own chat template, as text -> ids (apply_chat_template's return type varies)
-        return tok.encode(tok.apply_chat_template(messages, tokenize=False, add_generation_prompt=False),
+        return tok.encode(tok.apply_chat_template(canonical(messages), tokenize=False, add_generation_prompt=False),
                           add_special_tokens=False)
 
     wins = build_calibration(data, WEIGHTS, encode, a.tokens, a.max_len, a.seed,
@@ -125,7 +145,8 @@ def main():
     total = {c: sum(r["relH_gptq"] for r in rep.values()) for c, rep in reports.items()}
     best = min(total, key=total.get)
     (out / "report.json").write_text(json.dumps({"total_relH": total, "best": best, "per_weight": reports}, indent=1))
-    (out / "codes").symlink_to(best)
+    (out / "codes").unlink(missing_ok=True)
+    (out / "codes").symlink_to(best)  # relative: the dir is mounted elsewhere in the serve container
     print(f"done: sum relH by clip {total}, codes -> {best}", flush=True)
 
 

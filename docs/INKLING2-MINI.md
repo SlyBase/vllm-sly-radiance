@@ -65,6 +65,9 @@ built from this branch (`build.yml`); no release image carries Inkling yet.
 | | `RADIANCE_INKLING2_MXFP4_DENSE_MODE` (`gemv`; `w4a8`; `w4a16`) | `gemv`: bf16 activations, one launch per call, only a pre-tiled code copy (M > 16 dequantizes per call); `w4a8`: the radiance fp8-WMMA kernel (slower, fp8 activation error); `w4a16` dequantizes back to bf16: isolates the weight-quantization cost |
 | | `RADIANCE_INKLING2_MXFP4_DENSE_CLIP` (`rtn`; `mse`) | exponent choice per group: round-to-nearest or a small MSE search |
 | | `RADIANCE_INKLING2_MXFP4_DENSE_MIN_N` (`256`) | projections with fewer output rows stay bf16 |
+| GPTQ-calibrated codes for the MXFP4 dense path | `RADIANCE_INKLING2_MXFP4_DENSE_CODES=<dir>` (off; read only with `_MXFP4_DENSE=1`) | `<dir>/dense.safetensors` (built offline by `inkling2/calib/calibrate.py`) replaces the RTN codes of every target weight it names; other weights and the DSpark draft stay RTN. Same format, same kernels, same bytes; a wrong path or shape fails at load |
+| 4-bit layer 20-23 experts (`patch_inkling2_experts4.py`) | `RADIANCE_INKLING2_EXPERTS4=<dir>` (off) | `<dir>/experts4.safetensors` (built offline by `inkling2/calib/experts4.py`) re-encodes the four MXFP8 expert layers as NVFP4, the layout layers 0-19 use: the HIP expert kernel streams them at 4 bits, no new kernel; the layer also quantizes its activations to NVFP4. Quality trade-off |
+| Hessian collection (calibration runs only) | `RADIANCE_INKLING2_HESSIAN=1` (off; needs `_MXFP4_DENSE=0`) | records x^T x of every dense weight / row slice `linear()` gets; used in-process by `calib/calibrate.py` |
 
 With the entrypoint defaults the dense projections and the LM head are MXFP4 (`RADIANCE_INKLING2_MXFP4_DENSE=1`, lossy, see
 "MXFP4 dense default"; `=0` = lossless bf16), and the experts run the exact NVFP4 / MXFP8 arithmetic of the model except the
@@ -181,6 +184,30 @@ kernel at 300-330 GB/s, 12.8 us even at N = 384). The model's decode graphs neve
 Decode speed, code category (BetterBench, graphs + DSpark k=7, image ink-k5 + overlay, two starts): 162.4 / 161.6 tok/s (weighted 157.2 / 156.8), vs int8 151.1 / 145.9, `w4a8` 143.5, default 127.3 / 124.4, prod Qwen 155.
 
 **Default vs int8 on this image** (two starts each): default 127.3 / 124.4 code, 128.1 / 126.6 weighted; `RADIANCE_INKLING2_W8=1` 151.1 / 145.9 code, 148.5 / 145.7 weighted (BetterBench, image ink-k5 @3f5e138, 2026-11-23, two starts each; prod Qwen code 155, weighted 142).
+
+### GPTQ-calibrated MXFP4 dense + 4-bit layer 20-23 experts (opt-in, measurement pending)
+
+Both artifacts are produced once, offline; the serve path only reads them, so the knobs off give the behaviour above
+byte for byte. Recipe (host with the checkpoint, tools in `sly/inkling2/calib/`):
+
+1. `python calib/experts4.py --ckpt <checkpoint> --out <dir>/experts4` (CPU, ~3 min): layers 20-23, MXFP8 -> NVFP4
+   (e2m1 + e4m3 scale per 16 + per-expert amax, scale per block by least squared error among four candidates).
+   Weight error against the MXFP8 weights: 0.083 relRMS (the shipped NVFP4 layers sit at ~0.095 against bf16).
+2. `python calib/calibrate.py --model <checkpoint> --data <prompt dir> --out <dir>/calib` inside the image with the GPU
+   (~1 M calibration tokens, code / agent heavy: code 28 %, agent 20 %, file_edit 18 %, tool_json 10 %, rest 24 %;
+   the held-out eval prompts are excluded): collects x^T x of every dense weight from the bf16 model,
+   GPTQ-quantizes each weight on the E2M1 / E8M0 g32 grid (error feedback with the inverse Hessian; rows with
+   different inputs, e.g. the k / v slices of the merged qkvr, get their own Hessians), writes
+   `<dir>/calib/{rtn,mse}/dense.safetensors` and links `codes` to the variant with the lower calibration error.
+3. Serve with `RADIANCE_INKLING2_MXFP4_DENSE=1 RADIANCE_INKLING2_MXFP4_DENSE_CODES=<dir>/calib/codes` and, for the
+   4-bit experts, `RADIANCE_INKLING2_EXPERTS4=<dir>/experts4`.
+
+Measurement plan (image ink-k7 + this branch's files as overlay, graphs + DSpark k=7, 65,536 context, 210 W):
+arms bf16 (reference), RTN MXFP4 dense (control), GPTQ dense, GPTQ dense + 4-bit experts; two container starts per
+arm for speed. Quality is the decode-path KLD vs bf16 on the 120 held-out prompts (12 per category, 256 greedy
+tokens) plus the original 8 prompts, with paired bootstrap deltas over prompts (`calib/kld_decode.py`,
+`calib/run/report.py`); speed and the DSpark acceptance per category (tokens per update) come from BetterBench
+decode. Results: pending (windows 2026-11-24 07:10-11:50 UTC, outputs in `calib/run/report.py` form).
 
 ### Why Inkling decodes code at 125.6 and Qwen at 155
 

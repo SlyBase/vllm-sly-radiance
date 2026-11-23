@@ -230,6 +230,14 @@ upstream repositories (StillDeadcode/vllm-radiance, ggz14/radiance-vllm-mxfp4).
   109.8 tok/s at W8=1 on 3/3 starts vs 97.6 and 90.4 at W8=0 (acceptance 1.91 tokens/draft in both arms).
   Decode A/B on the final image (BetterBench, two starts each): code 151.1 / 145.9 vs 127.3 / 124.4 default, weighted 148.5 / 145.7 vs 128.1 / 126.6. One of four W8 starts died with `ILLEGAL_INSTRUCTION` at graph capture
   (a foreign 512-thread kernel, cause unexplained), hence opt-in.
+- **Opt-in GPTQ-calibrated MXFP4 dense codes and 4-bit layer 20-23 experts for Inkling 2 Mini**
+  (`RADIANCE_INKLING2_MXFP4_DENSE_CODES=<dir>`, `RADIANCE_INKLING2_EXPERTS4=<dir>`, tools in
+  `sly/inkling2/calib/`, patch `sly/patch_inkling2_experts4.py`). Both knobs read an artifact built once offline,
+  so the default and the RTN path are unchanged. The dense codes come from GPTQ on the same E2M1 / E8M0 g32 grid
+  the RTN quantizer writes (Hessians collected from the bf16 model on a code / agent prompt mix); the four MXFP8
+  expert layers are re-encoded to the NVFP4 layout layers 0-19 use, so the existing HIP expert kernel serves them.
+  CPU tests only so far; KLD, acceptance and speed are measured on the GPU windows of 2026-11-24 and recorded in
+  `docs/INKLING2-MINI.md` before any default is discussed.
 - **Opt-in MXFP4 (4-bit) dense projections + lm_head for Inkling 2 Mini**
   (`RADIANCE_INKLING2_MXFP4_DENSE=1`, `sly/inkling2/radiance_inkling2_mxfp4dense.py` +
   `sly/patch_inkling2_mxfp4dense.py`). Default stays lossless bf16. Inkling keeps its dense
