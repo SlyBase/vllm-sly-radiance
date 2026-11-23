@@ -32,12 +32,20 @@ router would move expert routing. The loop message controllers run as a batched 
 4 streams (different weights per stream); they are ~4% of the dense bytes and stay bf16 for now
 (ponytail: a grouped MXFP4 launch for 4% of bytes is not worth a new kernel path).
 
+Calibrated codes (opt-in, RADIANCE_INKLING2_MXFP4_DENSE_CODES=<dir>): <dir>/dense.safetensors holds GPTQ-chosen
+codes + scales (sly/inkling2/calib/gptq_mx4.py) in exactly the format quantize_mxfp4 writes, keyed by the
+weight's module path ("<name>.packed" / "<name>.scale"). A registered weight whose name is in the file takes
+those codes instead of RTN; every other weight (and the DSpark draft) stays RTN. A shape mismatch or a missing
+file fails at load. Calibration side: RADIANCE_INKLING2_HESSIAN=1 (a bf16 run, mutually exclusive with the
+quantization) accumulates x^T x of every weight/row slice the model passes to linear() -- see calib/.
+
 The quantizer matches the compressed-tensors mxfp4-pack-quantized grid the kernels read: packed
 [N, K/2] uint8 (low nibble = even k, bit3 = sign), weight_scale [K/32, N] uint8 E8M0 (2^(e-127)),
 per-row reference exponent wref [N] = max block exponent (the folded W4A8 kernel's epilogue scale).
 """
 import os
 import sys
+from pathlib import Path
 
 import torch
 
@@ -50,6 +58,9 @@ CLIP = os.environ.get("RADIANCE_INKLING2_MXFP4_DENSE_CLIP", "rtn")
 MIN_N = int(os.environ.get("RADIANCE_INKLING2_MXFP4_DENSE_MIN_N", "256"))
 DECODE_MAX_M = int(os.environ.get("RADIANCE_MXFP4_DECODE_MAX_M", "0"))
 MX_MAX_M = 16  # rows per gemv_mx4 launch (the kernel's range; a DSpark verify step is k + 1 <= 16)
+CODES = os.environ.get("RADIANCE_INKLING2_MXFP4_DENSE_CODES", "")  # dir with dense.safetensors (GPTQ codes)
+HESSIAN = os.environ.get("RADIANCE_INKLING2_HESSIAN", "0") == "1"  # calibration run: collect x^T x, stay bf16
+CODES_FORMAT = "mxfp4-e2m1-e8m0-g32-v1"
 HEAD_MIN_N = int(os.environ.get("RADIANCE_INKLING2_MXFP4_DENSE_HEAD_MIN_N", str(1 << 17)))  # the 201024-row unembed
 CHUNK_ROWS = 8192  # bounds the fp32 transient (lm_head 201024 x 2304 fp32 = 1.85 GB at once)
 
@@ -66,6 +77,10 @@ _mx = None  # radiance_inkling2_mx4 (gemv mode), resolved once at load; False = 
 _scratch_ready = False
 _STATS = [0, 0]  # weights registered, bytes of their MXFP4 copies (the proof line printed at load)
 _SCRATCH_KEEP = []  # holds the decode scratch tensors alive for the process
+_codes_file = None  # open safetensors handle of CODES/dense.safetensors
+_NAMES: dict = {}  # HESSIAN: _key of a weight (or row slice) -> (name, first row, rows)
+_H: dict = {}  # HESSIAN: name -> {(first row, rows): [K, K] fp32 sum of x^T x}
+_TARGET = None  # HESSIAN: the model process_target saw (the in-process quantizer reads its weights)
 
 
 def _resolve_op():
@@ -251,6 +266,52 @@ def _is_stub(w: torch.Tensor) -> bool:
     return w.ndim == 2 and w.stride(-1) == 0
 
 
+def save_codes(path, tensors: dict) -> None:
+    """Write {weight name: (packed [N, K/2] u8, scale [K/32, N] u8)} as <path>/dense.safetensors."""
+    from safetensors.torch import save_file
+    flat = {}
+    for name, (packed, scale) in tensors.items():
+        flat[f"{name}.packed"], flat[f"{name}.scale"] = packed.contiguous(), scale.contiguous()
+    Path(path).mkdir(parents=True, exist_ok=True)
+    save_file(flat, str(Path(path) / "dense.safetensors"), metadata={"format": CODES_FORMAT})
+
+
+def _open_codes():
+    """Open CODES/dense.safetensors once; a missing file or another format fails at load."""
+    global _codes_file
+    if _codes_file is None:
+        from safetensors import safe_open
+        f = Path(CODES) / "dense.safetensors"
+        if not f.is_file():
+            raise FileNotFoundError(f"RADIANCE_INKLING2_MXFP4_DENSE_CODES={CODES}: {f} does not exist")
+        _codes_file = safe_open(str(f), framework="pt")
+        if (_codes_file.metadata() or {}).get("format") != CODES_FORMAT:
+            raise ValueError(f"{f}: format {(_codes_file.metadata() or {}).get('format')!r}, want {CODES_FORMAT!r}")
+    return _codes_file
+
+
+def _codes_for(name, shape, device):
+    """(packed, scale) of weight `name` from the artifact, None if the file does not hold it."""
+    f = _open_codes()
+    if f"{name}.packed" not in f.keys():
+        return None
+    packed, scale = f.get_tensor(f"{name}.packed").to(device), f.get_tensor(f"{name}.scale").to(device)
+    n, k = shape
+    if tuple(packed.shape) != (n, k // 2) or tuple(scale.shape) != (k // 32, n):
+        raise ValueError(f"{CODES}: {name} codes are {tuple(packed.shape)} / scale {tuple(scale.shape)}, "
+                         f"the weight is {n}x{k} (want {(n, k // 2)} / {(k // 32, n)})")
+    return packed, scale
+
+
+def _quantize(w: torch.Tensor, name):
+    """(packed, scale, wref) of `w`: the artifact's GPTQ codes if it holds `name`, else RTN/MSE."""
+    got = _codes_for(name, tuple(w.shape), w.device) if CODES and name else None
+    if got is None:
+        return quantize_mxfp4(w)
+    packed, scale = got
+    return packed, scale, scale.max(dim=0).values.contiguous()  # wref = the largest block exponent of a row
+
+
 def _gemv_entry(packed: torch.Tensor, scale: torch.Tensor) -> dict:
     qt, st = pack_mx4(packed, scale)
     return {"qt": qt, "st": st}
@@ -271,9 +332,9 @@ def _rows(ent: dict, r0: int, n: int) -> dict:
             "dq": None if ent["dq"] is None else ent["dq"][r0:r0 + n]}
 
 
-def _entries(w: torch.Tensor, rows) -> tuple:
+def _entries(w: torch.Tensor, rows, name=None) -> tuple:
     """Quantize `w` -> (entry, [entry per row slice in `rows`]) in the layout MODE's kernel reads."""
-    packed, scale, wref = quantize_mxfp4(w)
+    packed, scale, wref = _quantize(w, name)
     if MODE == "gemv":  # tiles only: the [N, K/2] copy is not kept
         ent = _gemv_entry(packed, scale)
         return ent, [_tiles(ent, r0, n) if r0 % MX_TILE == 0 else _gemv_entry(packed[r0:r0 + n], scale[:, r0:r0 + n])
@@ -285,7 +346,7 @@ def _entries(w: torch.Tensor, rows) -> tuple:
 
 
 @torch.no_grad()
-def register(p: torch.nn.Parameter, rows=(), free: bool = True) -> None:
+def register(p: torch.nn.Parameter, rows=(), free: bool = True, name=None) -> None:
     """Quantize the bf16 weight `p` now and route linear() calls on it (and on the row slices `rows`
     = [(first row, count)] the model takes of it) to the MXFP4 copy; free=True releases the bf16."""
     w = p.data
@@ -293,7 +354,7 @@ def register(p: torch.nn.Parameter, rows=(), free: bool = True) -> None:
         return
     assert all(_eligible(w[r0:r0 + n]) for r0, n in rows), "row slice not routable (N < MIN_N)"
     view = _stub(w) if free else w
-    ent, sub = _entries(w, rows)
+    ent, sub = _entries(w, rows, name)
     _CACHE[_key(view)] = ent
     _STATS[0] += 1
     _STATS[1] += sum(t.numel() * t.element_size() for t in ent.values() if t is not None)
@@ -314,6 +375,8 @@ def _ready(model, on: bool | None = None) -> bool:
         return False
     if MODE not in ("gemv", "w4a8", "w4a16"):
         raise ValueError(f"RADIANCE_INKLING2_MXFP4_DENSE_MODE must be gemv, w4a8 or w4a16, got {MODE!r}")
+    if CODES:
+        _open_codes()  # a wrong path fails here, not at the first request
     if MODE == "gemv" and _resolve_mx() is None:  # no HIP GEMV in this image: the W4A8 kernel serves
         sys.stderr.write("[radiance.inkling2.mxfp4dense] MODE=gemv needs radiance_inkling2_mx4, using w4a8\n")
         MODE = "w4a8"
@@ -336,19 +399,81 @@ def _qkvr_rows(attn):
     return [(0, sum(attn.q_side_splits)), (q_side, kv), (q_side + kv, kv)]
 
 
+def target_weights(model):
+    """(name, bf16 parameter, row slices linear() takes of it, free) of every target weight that goes through
+    linear() / the head; the names are the artifact keys and the Hessian keys."""
+    for mname, m in model.named_modules():
+        if hasattr(m, "qkvr") and hasattr(m, "wo_ud"):
+            yield f"{mname}.qkvr.weight", m.qkvr.weight, _qkvr_rows(m), True
+            yield f"{mname}.wo_ud.weight", m.wo_ud.weight, (), True
+    # LoRA swaps in the stock LogitsProcessor, which reads the bf16 head itself: leave that one alone
+    if "_apply_head" in vars(type(model.logits_processor)):
+        yield "lm_head.weight", model.lm_head.weight, (), False
+
+
+def _name_for_hessians(model) -> None:
+    global _TARGET
+    _TARGET = model
+    for name, p, rows, _ in target_weights(model):
+        w = p.data
+        _NAMES[_key(w)] = (name, 0, w.shape[0])
+        for r0, n in rows:
+            _NAMES[_key(w[r0:r0 + n])] = (name, r0, n)
+
+
 def process_target(model) -> None:
     """Load-time hook of Inkling2ForConditionalGeneration: quantize + release every attention qkvr / wo_ud
     (the weights ops.linear.linear() gets), quantize the lm_head and KEEP it (see release_head)."""
+    if HESSIAN:
+        if ENABLED:
+            raise ValueError("RADIANCE_INKLING2_HESSIAN=1 collects from the bf16 model: "
+                             "RADIANCE_INKLING2_MXFP4_DENSE must be 0")
+        _name_for_hessians(model)
+        return
     if not _ready(model):
         return
-    for m in model.modules():
-        if hasattr(m, "qkvr") and hasattr(m, "wo_ud"):
-            register(m.qkvr.weight, _qkvr_rows(m))
-            register(m.wo_ud.weight)
-    # LoRA swaps in the stock LogitsProcessor, which reads the bf16 head itself: leave that one alone
-    if "_apply_head" in vars(type(model.logits_processor)):
-        register(model.lm_head.weight, free=False)
+    for name, p, rows, free in target_weights(model):
+        register(p, rows, free, name=name)
     _report("the target")
+
+
+@torch.no_grad()
+def _collect(x: torch.Tensor, weight: torch.Tensor) -> None:
+    ent = _NAMES.get(_key(weight))
+    if ent is None or x.shape[-1] != weight.shape[1]:
+        return
+    x2 = x.reshape(-1, x.shape[-1])
+    h = _H.setdefault(ent[0], {}).get(ent[1:])
+    if h is None:
+        h = _H[ent[0]][ent[1:]] = torch.zeros((x2.shape[1],) * 2, dtype=torch.float32, device=x.device)
+    for a in range(0, x2.shape[0], 4096):  # bounds the fp32 copy
+        xc = x2[a:a + 4096].float()
+        h.addmm_(xc.T, xc)
+
+
+def hessians() -> dict:
+    """{weight name: {(first row, rows): H [K, K] fp32}} collected so far (RADIANCE_INKLING2_HESSIAN=1)."""
+    return _H
+
+
+def target_model():
+    return _TARGET
+
+
+def save_hessians(path) -> None:
+    from safetensors.torch import save_file
+    save_file({f"{name}@{r0}:{n}": h.contiguous() for name, per in _H.items() for (r0, n), h in per.items()},
+              str(path))
+
+
+def load_hessians(path) -> dict:
+    from safetensors.torch import load_file
+    out: dict = {}
+    for key, h in load_file(str(path)).items():
+        name, span = key.rsplit("@", 1)
+        r0, n = map(int, span.split(":"))
+        out.setdefault(name, {})[(r0, n)] = h
+    return out
 
 
 # the DSpark draft's own projections, all passed whole to linear() (its lm_head is the target's)
@@ -489,6 +614,8 @@ def mxfp4_dense_linear(x: torch.Tensor, weight: torch.Tensor, out: torch.Tensor 
                        bias: torch.Tensor | None = None, dtype: torch.dtype | None = None):
     """x @ weight.T via the MXFP4 copy registered for `weight`; None = not ours (caller runs bf16).
     `dtype` (default bf16): result dtype, fp32 straight from the kernel's accumulator in gemv mode."""
+    if HESSIAN:  # calibration run: record x^T x, the bf16 path below still runs (ENABLED is off)
+        _collect(x, weight)
     if not (ENABLED or DFLASH_MXFP4) or weight.ndim != 2:
         return None
     n, k = weight.shape
