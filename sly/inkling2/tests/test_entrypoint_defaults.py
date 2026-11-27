@@ -286,17 +286,17 @@ def test_other_models_get_no_graph_sizes(serve):
     assert CG not in serve(["--model", "amd/Qwen3.8-27B-Quark-AWQ-MXFP4"])["_ARGS"]
 
 
-def test_inkling_gets_breakable_prefill_graphs(serve):
-    # MEASURED (B1, 210 W): prefill batches replay a graph: cold first request 4.2 s -> 72 ms, n=8 prompt 69 -> 41 ms.
-    assert serve(MODEL)[BG] == "1"
+def test_inkling_keeps_breakable_prefill_graphs_off_by_default(serve):
+    # MEASURED (1.15.3 candidate, 210 W, 2 starts): graphs cost c1 -6 % for a one-time cold-start win; the tile alone does not.
+    assert BG not in serve(MODEL)
 
 
-def test_breakable_graph_env_off_wins(serve):
-    assert serve(MODEL, **{BG: "0"})[BG] == "0"
+def test_breakable_graph_env_is_passed_through(serve):
+    assert serve(MODEL, **{BG: "1"})[BG] == "1"
 
 
 def test_inkling_gets_the_64_row_moe_plan_tile(serve):
-    # MEASURED (T64): c8 +6.8 %, one weight stream per expert for 17..64-row steps, greedy gate 4/4.
+    # MEASURED (T64, 1.15.3 candidate, 2 starts): c4 +9 %, c8 +11 %, c1/MIA/prefill unchanged, greedy gate 4/4.
     assert serve(MODEL)[TILE] == "64"
 
 
@@ -305,6 +305,6 @@ def test_moe_tile_env_wins_even_when_zero_or_empty(serve):
     assert serve(MODEL, **{TILE: ""})[TILE] == ""
 
 
-def test_other_models_get_neither_graph_nor_tile_default(serve):
+def test_other_models_get_no_tile_default(serve):
     env = serve(["--model", "amd/Qwen3.8-27B-Quark-AWQ-MXFP4"])
-    assert BG not in env and TILE not in env
+    assert TILE not in env
