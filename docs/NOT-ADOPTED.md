@@ -427,3 +427,31 @@ only; the kernels are CUDA and do not run on gfx1201.
 
 Revisit when: (a) gfx12 gets an FP4 matrix instruction; (b) Strata publishes an ablation of its beam-tree
 verify.
+
+## Inkling 2 Mini against an independent C++/HIP engine on the same card (2026-11-28)
+
+One R9700, 210 W, same prompts and sampling; the reference engine is an outside binary (Apache-2.0), measured only, no
+code read or taken. Cold prefill = every request starts with a random nonce (no prefix-cache hit, checked on
+`vllm:prefix_cache_hits`), median of 3 after a warm-up. Window raw data: `experiments/beat-rad2-20261128/`.
+
+| Row | this image (1.15.2) | this change (chunk 4096) | reference engine |
+|---|---|---|---|
+| cold prefill 2k / 8k / 32k / 64k / 150k, s | 0.60 / 2.14 / 9.60 / 22.61 / 70.79 | 0.53 / 1.92 / 8.71 / 20.38 / 64.85 | 0.41 / 1.45 / 6.57 / 15.43 / 50.18 |
+| concurrency c1 / c2 / c4 / c8, agg tok/s | 181 / 219 / 276 / 356 | 181 / 219 / 279 / 354 | 153 / 195 / 301 / 442 |
+
+c1 and c2 are ahead, c4 is 7 % and c8 20 % behind, prefill is 1.3-1.4x behind. (An earlier comparison had the reference
+at 250 / 326 for c2 / c4 and 33 s for a cold 150k prompt: its probe was 2-5 s long and its "cold" prompts were nested
+prefixes of each other, so both rows were cache hits or noise.)
+
+| Item | Why not |
+|---|---|
+| Batch-keyed verify width, `speculative_config.num_speculative_tokens_per_batch_size` = `[[1,2,7],[3,4,4],[5,8,3]]` (upstream-native, config only; the image's `RADIANCE_DYNAMIC_DRAFT` controller is MTP-only by mechanism and stays inert with a block drafter) | Starts and captures graphs without a patch. c8 aggregate 399 vs 354 tok/s in one start (+12 %), but a same-image control moves 10 % between starts (MIA prose 193 / 190 / 175 tok/s) and c1, where k is unchanged, also read +28 %. Not separable from start noise. At 64 verify rows 98 % of the 128 experts are read, at 32 rows 87 % (random routing, top-8): about 11 % fewer expert bytes against a shorter acceptance length per step. That arithmetic (random routing, an estimate, not measured per layer) predicts a near-zero net effect, consistent with an earlier k sweep on this stack in which k = 3 / 5 / 7 gave the same 8-stream aggregate (325 / 329 / 332 tok/s, recorded in the maintainers' benchmark notes, not in this repository). |
+| Prefill chunk 8192 | Does not start at 307200 / 0.92: 11.56 GiB KV needed, 11.53 available, estimated limit 305,280. It would also run the expert GEMM at token tile 256, which has no entry in the launch table (only tile 128). Open: a tile-256 sweep (`bench_prefill_moe.py --v2 --tokens 8192`) and a context <= 262144 start. |
+| Expert GEMM as W4A8 on matrix cores (what the reference engine does) | Its format has one scale per output row (int4) and one per token (int8), so a K-loop of pure integer WMMA needs no scaling. Our NVFP4 experts carry an e4m3 scale per 16 values on both operands; keeping the arithmetic lossless means one fp8 WMMA (K = 16) per scale group followed by a BM x BN scale-and-add on the VALU, about 16 VALU ops per WMMA against a WMMA issue interval of ~7 clocks (estimate from the 325 TF/s fp8 peak, not measured), so the scaling alone would cap the kernel at about the bf16 rate it already has (47-61 TF/s measured, bf16 peak 101). The per-row int4 format needs a checkpoint trained for it; requantizing NVFP4 to it at load is a quality loss with no measurement behind it. |
+| Faster prefill attention | 8.4 s of a 22.4 s cold 64k prefill (38 %) at about 25 TF/s (8 global calls per step, H 24, D 128); a 2x kernel would be -19 % at 64k and about -5 % at 8k. The tile sweeps (BLOCK_N 32, unmasked bulk loop) are already in the tree; no new kernel was written. |
+
+Profile, cold 64k prefill (rocprofv3, chunk 2048, 22.4 s wall): expert GEMM 37.4 % (46.9 TF/s), attention 37.6 %,
+dense GEMM 8.2 %, expert glue 4.7 %, norm/residual 4.9 %, sconv 0.9 %, other 2.3 %, host gap 3.9 %.
+
+Revisit when: (a) the tile-256 table exists and a context <= 262144 is acceptable, (b) a 2x prefill attention kernel
+exists, (c) an Inkling checkpoint with per-row int4 experts is available and passes the KLD gate.

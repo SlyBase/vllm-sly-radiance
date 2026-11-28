@@ -1,0 +1,4 @@
+{"c": 1, "agg_tok_s": 181.0, "median_stream_tok_s": 188.52, "agg_range": [159.2, 202.4]}
+{"c": 2, "agg_tok_s": 219.1, "median_stream_tok_s": 130.645, "agg_range": [216.2, 227.8]}
+{"c": 4, "agg_tok_s": 276.4, "median_stream_tok_s": 81.495, "agg_range": [272.4, 310.7]}
+{"c": 8, "agg_tok_s": 355.7, "median_stream_tok_s": 51.355000000000004, "agg_range": [343.2, 373.3]}

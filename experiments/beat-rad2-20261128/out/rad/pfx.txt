@@ -1,0 +1,5 @@
+{"depth": 2000, "runs": [{"ttft_s": 0.412, "prompt_tokens": 2114}, {"ttft_s": 0.405, "prompt_tokens": 2101}], "ttft_s": 0.408, "pp_tps": 5159.1}
+{"depth": 8000, "runs": [{"ttft_s": 1.449, "prompt_tokens": 8121}, {"ttft_s": 1.456, "prompt_tokens": 8136}], "ttft_s": 1.453, "pp_tps": 5596.2}
+{"depth": 32000, "runs": [{"ttft_s": 6.561, "prompt_tokens": 32086}, {"ttft_s": 6.581, "prompt_tokens": 32076}], "ttft_s": 6.571, "pp_tps": 4882.2}
+{"depth": 64000, "runs": [{"ttft_s": 15.371, "prompt_tokens": 64113}, {"ttft_s": 15.479, "prompt_tokens": 64111}], "ttft_s": 15.425, "pp_tps": 4156.4}
+{"depth": 150000, "runs": [{"ttft_s": 50.016, "prompt_tokens": 149943}, {"ttft_s": 50.349, "prompt_tokens": 149936}], "ttft_s": 50.182, "pp_tps": 2987.9}

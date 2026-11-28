@@ -1,0 +1,2 @@
+REQ 64000 0 {'ttft_s': 22.313, 'prompt_tokens': 64112}
+REQ 64000 1 {'ttft_s': 22.49, 'prompt_tokens': 64126}
