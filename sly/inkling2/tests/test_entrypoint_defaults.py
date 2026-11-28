@@ -210,18 +210,18 @@ CHUNK = "--max-num-batched-tokens"
 CTX = ["--max-model-len", "32768"]
 
 
-def test_inkling_gets_the_4096_prefill_chunk_up_to_131072_context(serve):
-    # MEASURED (PTM4 vs PT, 210 W): +16/+14/+15 % pp/s at 8k/16k/32k. Cost: 0.8 GiB less KV (4640 -> 4216 blocks) and a
-    # larger KV need per request: at max-model-len 202752 and 0.92 utilisation the engine refuses to start (10.13 GiB
-    # needed, 8.23 available; chunk 2048 starts). Estimated limit with chunk 4096: 140416 tokens.
-    for ctx in ("32768", "131072"):
+def test_inkling_gets_the_4096_prefill_chunk_up_to_307200_context(serve):
+    # MEASURED (1.15.2 image, 210 W, production flags 307200 / 0.92 / fp8 KV): chunk 4096 starts (12.65 GiB KV against
+    # 13.14 GiB with 2048, 353k tokens, 1.15x) and cuts cold prefill 9-11 % at 8k..150k. Chunk 8192 does not start
+    # there (11.56 GiB needed, 11.53 available, estimated limit 305280), so the default stops at 4096.
+    for ctx in ("32768", "131072", "202752", "262144", "307200"):
         args = serve(MODEL + ["--max-model-len", ctx])["_ARGS"]
         assert args[args.index(CHUNK) + 1] == "4096" and args.count(CHUNK) == 1
 
 
-def test_chunk_default_skips_long_or_unknown_context(serve):
-    assert CHUNK not in serve(MODEL + ["--max-model-len", "202752"])["_ARGS"]
-    assert CHUNK not in serve(MODEL + ["--max-model-len=262144"])["_ARGS"]
+def test_chunk_default_skips_longer_or_unknown_context(serve):
+    assert CHUNK not in serve(MODEL + ["--max-model-len", "307201"])["_ARGS"]
+    assert CHUNK not in serve(MODEL + ["--max-model-len=524288"])["_ARGS"]
     assert CHUNK not in serve(MODEL)["_ARGS"]  # no --max-model-len: the model's own (long) default
 
 
@@ -243,7 +243,7 @@ def test_chunk_env_off_leaves_the_vllm_default(serve, val):
 
 
 def test_chunk_env_sets_the_size_whatever_the_context(serve):
-    for extra in (CTX, ["--max-model-len", "202752"], []):
+    for extra in (CTX, ["--max-model-len", "524288"], []):
         args = serve(MODEL + extra, RADIANCE_INKLING2_CHUNK="8192")["_ARGS"]
         assert args[args.index(CHUNK) + 1] == "8192"
 

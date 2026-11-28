@@ -117,14 +117,17 @@ case "${_target,,} ${_cfg,,} ${_parser,,}" in
     [[ "${*,,}" =~ $_dflash ]] || \
     export RADIANCE_INKLING2_DRAFT_SHORTLIST="${RADIANCE_INKLING2_DRAFT_SHORTLIST-4096}" \
       RADIANCE_INKLING2_ADAPTIVE_K="${RADIANCE_INKLING2_ADAPTIVE_K-3,5,7}"
-    # Prefill chunk 4096 (vLLM's spec-decode default is 2048): +14..16 % prefill pp/s at 8k-32k (PTM4 vs PT, 210 W).
-    # Cost: 0.8 GiB less KV (4640 -> 4216 blocks) and a larger KV need per max-length request (the sliding-window
-    # groups need window + chunk): max-model-len 202752 at 0.92 utilisation then fails to start (10.13 GiB needed,
-    # 8.23 available; the engine estimates 140416 as the limit). So the default applies only to an explicit
-    # --max-model-len <= 131072; RADIANCE_INKLING2_CHUNK=<N> sets N for any context, `0` / empty = vLLM's 2048;
-    # an explicit --max-num-batched-tokens always wins.
+    # Prefill chunk 4096 (vLLM's spec-decode default is 2048): the expert GEMM gets more rows per expert. MEASURED (210 W,
+    # production flags: 307200 context, 0.92 utilisation, fp8 KV, cold prompts, 3 runs): cold prefill -9..-11 % at 8k..150k
+    # (8k 2.14 -> 1.92 s, 64k 22.6 -> 20.4 s); the 4096-token expert kernel runs ~61 instead of ~47 TF/s.
+    # Cost: 13.14 -> 12.65 GiB of KV memory (the log's token count falls 470k -> 353k, 1.53x -> 1.15x of one 307200
+    # request: each sliding-window group needs window + chunk) and 0.6 GiB more transient activations. The engine starts
+    # at that context; chunk 8192 does not (11.56 GiB needed, 11.53 available, estimated limit 305280). An earlier
+    # start failure at 202752 / 0.92 (10.13 GiB needed, 8.23 available) was seen on an older stack. So the
+    # default applies to an explicit --max-model-len <= 307200; RADIANCE_INKLING2_CHUNK=<N> sets N for any context,
+    # `0` / empty = vLLM's 2048; an explicit --max-num-batched-tokens always wins.
     if [ "${RADIANCE_INKLING2_CHUNK+set}" = set ]; then _chunk="$RADIANCE_INKLING2_CHUNK"
-    elif [[ "$_ctx" =~ ^[0-9]+$ ]] && [ "$_ctx" -le 131072 ]; then _chunk=4096
+    elif [[ "$_ctx" =~ ^[0-9]+$ ]] && [ "$_ctx" -le 307200 ]; then _chunk=4096
     else _chunk=""; fi
     case " $* " in *" --max-num-batched-tokens"*) ;; *)
       { [ -z "$_chunk" ] || [ "$_chunk" = 0 ]; } || set -- "$@" --max-num-batched-tokens "$_chunk" ;; esac
