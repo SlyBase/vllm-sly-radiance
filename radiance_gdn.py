@@ -630,6 +630,14 @@ def _plan(self, mixed_qkv, b, a, core_attn_out):
     if self.conv1d.bias is not None and self.conv1d.bias.dtype != torch.bfloat16:
         return no(f"conv bias dtype {self.conv1d.bias.dtype}")
 
+    if getattr(md, "checkpoint", None) is not None:
+        if LAZY and md.spec_sequence_masks is not None and md.num_spec_decodes > 0:
+            # Lazy cache: a prefix-cache checkpoint step is safe to decline — the
+            # upstream Triton/FLA path exports the checkpoint states (unlike a plain
+            # spec step, which has no candidate columns for FLA to write into).
+            return None
+        return no("prefix-cache checkpoint step: upstream path exports the state")
+
     spec = md.spec_sequence_masks
     have_spec = spec is not None and md.num_spec_decodes > 0
     have_prefill = md.num_prefills > 0
