@@ -1,0 +1,9 @@
+| c | tokens | kernels | busy ms/tok | span ms/tok | idle % | top kernels (ms per phase) |
+|---|---|---|---|---|---|---|
+| 1 | 300 | 57680 | 3.79 | 5.69 | 33.3 | void moe_gemv<true>(unsigned char cons 742; void gemv_mx4_kernel<1, 4, 4>(unsigned 65; void gemv_mx4_kernel<2, 8, 8>(unsigned 40; _fused_route_kernel 34; void gemv_mx4_kernel<2, 4, 4>(unsigned 28 |
+| 2 | 600 | 140781 | 4.05 | 5.51 | 26.4 | void moe_gemv<true>(unsigned char cons 1665; void gemv_mx4_kernel<1, 4, 4>(unsigned 113; void gemv_mx4_kernel<2, 8, 8>(unsigned 73; _fused_route_kernel 58; void gemv_mx4_kernel<2, 4, 4>(unsigned 52 |
+| 4 | 1200 | 180629 | 3.51 | 4.26 | 17.6 | void moe_gemv<true>(unsigned char cons 2770; dequant_mx4_kernel(unsigned char const 264; Cijk_Alik_Bljk_BBS_BH_Bias_HA_S_SAB_SC 173; void gemv_mx4_kernel<2, 8, 8>(unsigned 137; Cijk_Alik_Bljk_BBS_BH_Bias_HA_S_SAB_SC 103 |
+| 8 | 2400 | 186177 | 2.77 | 3.19 | 13.2 | void moe_gemv<true>(unsigned char cons 4652; dequant_mx4_kernel(unsigned char const 323; void gemv_mx4_kernel<2, 8, 8>(unsigned 275; Cijk_Alik_Bljk_BBS_BH_Bias_HA_S_SAB_SC 221; Cijk_Alik_Bljk_BBS_BH_Bias_HA_S_SAB_SC 132 |
+| 4 | 1200 | 168154 | 3.33 | 4.04 | 17.5 | void moe_gemv<true>(unsigned char cons 2606; dequant_mx4_kernel(unsigned char const 275; Cijk_Alik_Bljk_BBS_BH_Bias_HA_S_SAB_SC 181; void gemv_mx4_kernel<2, 8, 8>(unsigned 133; Cijk_Alik_Bljk_BBS_BH_Bias_HA_S_SAB_SC 108 |
+| 2 | 600 | 157920 | 4.51 | 5.83 | 22.7 | void moe_gemv<true>(unsigned char cons 1850; void gemv_mx4_kernel<1, 4, 4>(unsigned 126; void gemv_mx4_kernel<2, 8, 8>(unsigned 80; _fused_route_kernel 65; void gemv_mx4_kernel<2, 4, 4>(unsigned 57 |
+| 1 | 300 | 80710 | 4.57 | 5.91 | 22.6 | void moe_gemv<true>(unsigned char cons 815; void gemv_mx4_kernel<1, 4, 4>(unsigned 92; void gemv_mx4_kernel<2, 8, 8>(unsigned 56; _fused_route_kernel 48; void gemv_mx4_kernel<2, 4, 4>(unsigned 40 |

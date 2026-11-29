@@ -1,0 +1,2 @@
+prose max_tokens=400: 189.74 tok/s, TTFT 93.5 ms (median of 3)
+code  max_tokens=400: 230.85 tok/s, TTFT 116.48 ms (median of 3)

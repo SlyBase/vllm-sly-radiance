@@ -41,7 +41,45 @@ upstream repositories (StillDeadcode/vllm-radiance, ggz14/radiance-vllm-mxfp4).
 - **DFlash / DFlash2 drafter: MXFP4 Transformer linears (`RADIANCE_DFLASH_MXFP4=1`), shared bf16 `lm_head` release (`RADIANCE_INKLING2_FREE_DFLASH_HEAD=1`), and bf16/fp16 split-KV drafter attention (`radiance_attn_drafter.py`).** Unquantized bf16 DFlash/DFlash2 Transformer projections (`qkv/o/gate_up/down`, `fc`, `_fused_kv_weight`) quantize at load to MXFP4 on `gemv_mx4` while keeping grouped convs and candidate selector in bf16; the dead shared bf16 `lm_head` (883 MiB) is released before KV sizing once drafter head processors route through `_apply_head`; `radiance_attn_drafter.py` now dispatches split-KV SWA for unquantized bf16/fp16 drafter KV caches (`kv_cache_dtype="auto"`) and GQA ratios 1..16.
 - **Model-agnostic `RADIANCE_ADAPTIVE_K` + symmetric W4A16 HIP WMMA GEMV (`RADIANCE_W4A16_HIP_GEMV`).** `sly/patch_inkling2_adaptive.py` honors `RADIANCE_ADAPTIVE_K` across any target (Inkling-2-Mini and Qwen3.8-27B). `sly/w4a16/radiance_w4a16_gemv.hip` (`sly/patch_w4a16_hip_gemv.py`) adds a pre-tiled wave32 WMMA W4A16 GEMV for M 1..16 (`q = n - 8`, bf16 group scales G in {32,64,128}).
 
-## [Unreleased]
+## [1.15.3] - 2026-11-28
+
+### Changed
+- **Inkling-2-Mini: the 4096-token prefill chunk is now the entrypoint default for an explicit `--max-model-len` up to 307200 (was 131072); cold prefill is 9-11 % faster at the production context.** Before, the production flags (307200 / 0.92 / fp8 KV) ran vLLM's spec-decode chunk of 2048 because an older stack refused to start at 202752 with 4096. On the current stack 4096 starts at the production flags, so the limit moves to the largest context that was started and measured. *Cause, MEASURED* (rocprofv3, cold 64k prefill, chunk 2048): the expert GEMM is 37 % of the prefill and runs 47 TF/s; with 4096 tokens per chunk each expert gets twice the rows and the kernel reaches ~61 TF/s (microbench, same shapes). `RADIANCE_INKLING2_CHUNK=<N>` still sets any size, `0` restores 2048, an explicit `--max-num-batched-tokens` still wins.
+
+  *Measured* (R9700, 210 W, production flags and prompts that start with a random nonce, so no prefix-cache hit: `vllm:prefix_cache_hits` delta 0; median of 3 runs, window 3, control 1.15.2 first and the candidate image second; the relative gain of the other two windows agrees within 2 points):
+
+  | cold prefill, TTFT s (tok/s) | 8k | 64k | 150k |
+  |---|---|---|---|
+  | 1.15.2 (chunk 2048) | 2.29 (3,549) | 23.21 (2,762) | 71.52 (2,096) |
+  | this change (chunk 4096) | 2.04 (3,973) | 20.83 (3,078) | 65.37 (2,294) |
+  | independent C++/HIP engine, same card, 210 W (reference, not part of this repo) | 1.45 (5,596) | 15.43 (4,156) | 50.18 (2,988) |
+
+  The reference engine is still 1.3-1.4x faster at every depth. The remaining gap is kernel time (expert GEMM 37 %, attention 38 % of a cold 64k prefill); see `docs/NOT-ADOPTED.md` for what was measured against it.
+
+  *Cost, MEASURED:* **KV memory 13.14 -> 12.65 GiB (5160 -> 4856 blocks, -6 %)** and 0.6 GiB more transient activations. vLLM's token figure falls 470,231 -> 353,414 (1.53x -> 1.15x of one 307200 request) because each sliding-window group needs window + chunk; the engine still starts with prefix caching on. Chunk 8192 does not start at these flags (11.56 GiB needed, 11.53 available).
+
+  *Quality gate, candidate image against the 1.15.2 control (greedy, same window):* GSM8K-660 0.8939 / 0.8939, lc64 100/100 / 100/100, lc150 99/100 / 99/100. Decode is unchanged: steps/s 40.5 / 40.5 at 64k and 35.5 / 35.7 at 150k over three prompts per depth (tok/s 111.2 -> 109.1 and 97.4 -> 95.8, within the spread of the acceptance length across prompts); MIA 400 tokens 175.2 / 259.3 -> 174.9 / 259.0 (prose / code); concurrency c1/c2/c4/c8 within the start-to-start spread (window 2: 181/219/276/356 -> 181/219/279/354 tok/s). Not measured: 300 W, contexts other than 307200 for the startup limit, the effect on prefix-cache retention under real traffic (6 % less KV memory).
+
+- **Inkling-2-Mini: the 64-row MoE plan tile is an entrypoint default; 2-8 concurrent streams decode 4-11 % faster (c4 +9 %, c8 +11 %).** `RADIANCE_INKLING2_HIP_MOE_TILE=64` (Inkling targets only; `0` / empty = vLLM's tile 16, an explicit value wins). The tile-16..64 expert GEMV (`moe_gemv`) takes one CTA per expert tile, so the 17..64-row steps of 2-8 streams of spec-verify rows stream each expert's weights once (new `passes` loop in `radiance_inkling2_moe.hip`, gfx12 hunk 4n in `patch_inkling2_gfx12.py`). Taken from the closed PRs #273 and #268.
+
+  *Measured* (R9700, 210 W, production arguments, warm compile cache, one window, interleaved; every arm = a fresh start; aggregate tok/s, median of 3 reps after one warm-up rep, 400 forced tokens per stream, a different prompt per stream; 1.15.3 candidate K = chunk 4096 only, T = K + tile 64):
+
+  | arm | c1 | c2 | c4 | c8 | MIA prose / code | cold prefill 8k / 64k s |
+  |---|---|---|---|---|---|---|
+  | K, K2, K3 (control) | 232 / 231 / 231 | 236 / 234 / 234 | 299 / 304 / 298 | 355 / 357 / 346 | 185.8 / 258.6 (K) | 1.95 / 20.28 (K) |
+  | T, T2 (this change) | 232 / 232 | 243 / 291 | 324 / 333 | 395 / 397 | 185.4 / 257.9 (mean) | 1.95 / 20.34 (T) |
+
+  Single stream, MIA, cold prefill and the 4-prompt greedy gate (byte-identical to the control in both starts) are unchanged. The independent reference engine on the same card measures c4 301 / c8 442, so c8 is still ~10 % behind it.
+
+  *Quality gate, same window, tile 64 against the control (greedy, GSM8K-660 `gsm8k_cot_zeroshot`, concurrency 8):* 0.9015 / 0.9015, **0 of 660 items differ**; concurrency 1: 0.8909 (control c16 in the earlier window: 0.8939); lc150 99/100 (control 99/100). Concurrency 1 and 8 both ran on the new batch path, since the tile only changes steps of 17..64 rows.
+
+  *Measured, not adopted:* `VLLM_USE_BREAKABLE_CUDAGRAPH=1` as a default (it was part of the old PR #273): with the tile on both sides it cost **c1 -5.9 %** (232 -> 218 tok/s, 2 starts, rule: <= 3 %) and MIA code -2.3 % for c8 +10 % beyond the tile alone; its one-off cold-start win (first request 4.2 s -> 72 ms) stays available as the opt-in `VLLM_USE_BREAKABLE_CUDAGRAPH=1`. The tile with the graphs on gave c4 315 / c8 393, the tile alone 328 / 396.
+
+### Fixed
+- The dynamic MTP draft controller logs `dynamic draft intentionally inactive on vLLM >= 0.34 / DFlash` once instead of `install failed (dynamic draft disabled): No module named ...` when the MTP proposer module does not exist (V2 runner / DFlash); other install errors are still reported. DOCKERHUB.md / docker-compose.yml no longer claim the controller is "baked ON".
+
+### Measured, not adopted
+- Batch-keyed verify width (`num_speculative_tokens_per_batch_size`, upstream-native; k 7/4/3 at 1-2 / 3-4 / 5-8 streams): starts cleanly, c8 aggregate +12 % in one start, but the same-image control moves up to 10 % between starts (MIA prose 193 / 190 / 175 tok/s in three starts) and c1, where k is unchanged, read +28 %. Not distinguishable from start-to-start noise; the byte arithmetic (98 % of the experts are read at 64 verify rows, 87 % at 32) predicts about 0. Details in `docs/NOT-ADOPTED.md`.
 
 ## [1.14.2] - 2026-11-28
 

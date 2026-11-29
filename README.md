@@ -596,6 +596,8 @@ single-stream decode at 210 W (code 125.6), step ~30 ms. Arguments, measurements
 | `RADIANCE_INKLING2_FOLD_INT8` | off | opt-in, lossy, drafter only: the DSpark Markov fold weight (103 MB, read 7x per verify step) as int8 + one fp32 scale per vocabulary row (51 MB); the target still verifies every token. Not yet measured end to end |
 | `RADIANCE_INKLING2_HIP_DEBUG` | off | `1` = host-side launch checks of the expert kernel |
 | `RADIANCE_INKLING2_DECODE_WARPS` (+ `..._DECODE_BLOCK_N`) | **2** (BLOCK_N 32) | warps of the global decode/verify attention tile. 1.15.0/1 shipped 8 for a zero-spill ISA; end-to-end warps=2 is +27 % @64k / +53 % @150k (143 VGPR spills, bandwidth-bound, spills stay in L2), −5 % single-stream MIA. `8` = the old tile, A/B without a rebuild |
+| `RADIANCE_INKLING2_CHUNK` | **4096** by the entrypoint for an explicit `--max-model-len` <= 307200 (`<N>` = any size and context, `0` = vLLM's 2048; an explicit `--max-num-batched-tokens` wins) | prefill chunk. At the production flags (307200 / 0.92 / fp8 KV) cold prefill is 9-11 % faster than at 2048 (8k 2.29 -> 2.04 s, 64k 23.2 -> 20.8 s, 150k 71.5 -> 65.4 s), decode and concurrency unchanged, greedy gates identical; costs 6 % of the KV memory (the log's token count 470k -> 353k). 8192 does not start at those flags |
+| `RADIANCE_INKLING2_HIP_MOE_TILE` | **64** by the entrypoint for Inkling (`0` / empty = vLLM tile 16) | plans 17..64-token decode steps (2-8 streams of spec-verify rows) as one CTA per expert: c4 +9 %, c8 +11 % aggregate tok/s at 210 W, single stream, MIA, prefill unchanged. `VLLM_USE_BREAKABLE_CUDAGRAPH=1` (opt-in) additionally replays prefill graphs (cold first request 4.2 s -> 72 ms) but costs c1 -6 % |
 
 ### Other checkpoints and GPUs
 

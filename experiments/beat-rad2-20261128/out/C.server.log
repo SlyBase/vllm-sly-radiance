@@ -1,0 +1,859 @@
+
+[1;38;5;39m┌─[ RADIANCE · GPU TOPOLOGY & BANDWIDTH (rocm-bandwidth-test) ]──[0m
+........
+          RocmBandwidthTest Version: 2.6.0
+
+          Launch Command is: rocm-bandwidth-test (rocm_bandwidth -a + rocm_bandwidth -A)
+
+
+          Device: 0,  AMD Ryzen 7 255 w/ Radeon 780M Graphics
+          Device: 1,  AMD Radeon AI PRO R9700,  GPU-c2d2a77b76a16286,  03:0.0
+
+          Inter-Device Access
+
+          D/D       0         1         
+
+          0         1         1         
+
+          1         1         1         
+
+
+          Inter-Device Numa Distance
+
+          D/D       0         1         
+
+          0         0         20        
+
+          1         20        0         
+
+
+          Unidirectional copy peak bandwidth GB/s
+
+          D/D       0           1           
+
+          0         N/A         7.213       
+
+          1         7.018       190.368     
+
+
+          Bidirectional copy peak bandwidth GB/s
+
+          D/D       0           1           
+
+          0         N/A         12.537      
+
+          1         12.537      N/A         
+[1;38;5;39m└─[ end bandwidth report ]──────────────────────────────[0m
+[38;5;39;1m[0m
+[38;5;39;1m██████╗  █████╗ ██████╗ ██╗ █████╗ ███╗   ██╗ ██████╗███████╗[0m
+[38;5;39;1m██╔══██╗██╔══██╗██╔══██╗██║██╔══██╗████╗  ██║██╔════╝██╔════╝[0m
+[38;5;39;1m██████╔╝███████║██║  ██║██║███████║██╔██╗ ██║██║     █████╗[0m
+[38;5;39;1m██╔══██╗██╔══██║██║  ██║██║██╔══██║██║╚██╗██║██║     ██╔══╝[0m
+[38;5;39;1m██║  ██║██║  ██║██████╔╝██║██║  ██║██║ ╚████║╚██████╗███████╗[0m
+[38;5;39;1m╚═╝  ╚═╝╚═╝  ╚═╝╚═════╝ ╚═╝╚═╝  ╚═╝╚═╝  ╚═══╝ ╚═════╝╚══════╝[0m
+[2m  vLLM inference server · AMD Radeon AI PRO R9700 · gfx1201 / RDNA4[0m
+[2m  radiance [0m[38;5;39mv1.15.2[0m
+
+[38;5;39;1m───[ GPUs ]──────────────────────────────────────────────────────[0m
+  detected : [32;1m1[0m GPU(s)[2m  (HIP_VISIBLE_DEVICES=0)[0m
+  [0] AMD Radeon AI PRO R9700    gfx1201    31.9 GiB   [32;1m✓ gfx1201[0m
+  arch check : [32;1mPASS[0m [2m(1/1 gfx1201)[0m
+
+[38;5;39;1m───[ RADIANCE optimizations ]────────────────────────────────────[0m
+  [2mfeature toggles (set to 0 to disable):[0m
+    [32;1mON [0m RADIANCE_USE_R4D           [2mhand-written gfx1201 kernels: attention, gated delta net, vision, all-reduce, skinny GEMM[0m
+    [32;1mON [0m RADIANCE_USE_R4D_AR        [2mP2P one-shot all-reduce for TP=2, byte-identical to RCCL[0m
+    [32;1mON [0m RADIANCE_USE_R4D_AR_QUANT  [2mcompressed all-reduce payload for large messages: rotated 6-bit (on; not RCCL-identical)[0m
+    [32;1mON [0m RADIANCE_PRESHUFFLE        [2mpreshuffled AITER FP8 blockscale GEMM[0m
+    [32;1mON [0m RADIANCE_FUSE_RMS_QUANT    [2mfold group-FP8 quant into the RMSNorm epilogue[0m
+    [32;1mON [0m RADIANCE_DYNAMIC_DRAFT     [2mper-request MTP draft-depth controller (needs speculative mtp)[0m
+    [33;1mOFF[0m RADIANCE_FAST_DRAFT        [2m2-bit MTP draft head behind an exact rerank (opt-in; needs speculative mtp)[0m
+
+  [2mdynamic drafting (RADIANCE_DYNAMIC_DRAFT):[0m
+        [2mper-slot confidence gate: draft while cum. confidence >= TAU, take a free-win[0m
+        [2mn-gram, else verify; batch schedule caps serial MTP forwards at concurrency.[0m
+        [2m·[0m RADIANCE_DRAFT_SCHEDULE = [38;5;39m1:8,2:7,4:6,8:5,16:4[0m  [2mbatch-size MTP-forward ceiling (bs:max_depth, carry-forward)[0m
+        [2m·[0m RADIANCE_DRAFT_TAU = [38;5;39m0.35[0m  [2mconfidence-product stop threshold[0m
+
+  [2mNUMA binding (RADIANCE_NUMA_BIND / --numa-bind):[0m
+        [2moff (set =auto or pass --numa-bind to pin to the GPU-local node)[0m
+
+  [2mstartup:[0m
+        [2m·[0m RADIANCE_RUN_BWTEST = [38;5;39m1[0m  [2mGPU topology + bandwidth sweep at startup (on; backgrounded, ~1 s; set 0 to skip)[0m
+        [2m·[0m RADIANCE_BANNER_PLAIN = [38;5;39m0[0m  [2mdisable ANSI color (also NO_COLOR)[0m
+
+  [2mbaked-in (always on; correctness + GEMM path):[0m
+    [32;1m•[0m block-FP8 GEMM dispatcher; preshuffle / AITER split-K / generic + tuned fp8-configs
+    [32;1m•[0m tuned fused-MoE Triton configs for fine-grained MoE (Qwen3.6-35B-A3B E=256,N=256; ~-12% TTFT prefill)
+    [32;1m•[0m bf16 / auto KV cache attention fit + tune (fits the RDNA4 64 KiB LDS at head_size 256)
+    [32;1m•[0m amdsmi gfx1201 GPU enumeration fix (device_count / platform detect)
+    [32;1m•[0m AITER enablement for gfx12x (upstream gates it to MI3xx / CDNA)
+    [32;1m•[0m native sampler fallback (AITER top-k/top-p kernel absent on RDNA4)
+    [32;1m•[0m MTP drafter unpad fix (enables disable_padded_drafter_batch single-stream path)
+    [32;1m•[0m tool-parser streaming vs non-streaming consistency (vLLM #47137)
+    [32;1m•[0m from_json Jinja filter for tool-calling chat templates
+
+  [2mAITER routing (VLLM_ROCM_USE_AITER*):[0m
+    [2mAITER=-[0m  [2mAITER_UATTN=-[0m  [2mAITER_MHA=-[0m  [2mAITER_MLA=-[0m  [2mAITER_MOE=-[0m  [2mAITER_LINEAR=-[0m  [2mAITER_RMSNORM=-[0m  [2mAITER_FP8BMM=-[0m
+
+[38;5;39;1m───[ component versions ]────────────────────────────────────────[0m
+    radiance      [38;5;39m1.15.2[0m
+    vllm          [38;5;39m0.34.0[0m
+    torch         [38;5;39m2.13.0+rocm10.1.0[0m
+    torchvision   [38;5;39m0.28.0+rocm10.1.0[0m
+    triton        [38;5;39m3.8.0[0m
+    aiter         [38;5;39m0.1.29.post1[0m
+    transformers  [38;5;39m5.22.2[0m
+    amdsmi        [2mnot detected[0m
+    hip           [38;5;39m7.16.26385[0m
+    rocm          [38;5;39m10.1.0[0m
+    python        [38;5;39m3.12.3[0m
+
+  [2mGPU topology + bandwidth sweep runs in the background; report follows below.[0m
+[38;5;39;1m──────────────────────────────────────────────────────────────[0m
+
+Module torchcodec.decoders was found but failed to import
+Traceback (most recent call last):
+  File "/opt/vllm/lib/python3.12/site-packages/vllm/utils/import_utils.py", line 413, in _has_module
+    if importlib.util.find_spec(module_name) is None:
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen importlib.util>", line 92, in find_spec
+ModuleNotFoundError: No module named 'torchcodec'
+[radiance.gemm] skinny GEMM kernel ENABLED for M in [6,64]: 256x2048
+[aiter] [pid=1 pname=MainProcess] start build [module_aiter_core] under /opt/vllm/lib/python3.12/site-packages/aiter/jit/build/module_aiter_core
+[aiter] Current hipcc not support: -mllvm -amdgpu-coerce-illegal-types=1, skip it.
+[aiter] [pid=1 pname=MainProcess] [32mfinish build [module_aiter_core], cost 15.8s [0m
+[aiter] import [module_aiter_core] under /opt/vllm/lib/python3.12/site-packages/aiter/jit/module_aiter_core.so
+[radiance] preshuffle weight-shuffle-at-load hook installed
+[radiance] decode attn tune installed (verify-batch config, 1 module binding, wide=auto min_fill=0.5)
+[radiance] drafter attn tune installed (window-sliced split-KV for the DFlash drafter, segments=auto)
+[radiance] lookup draft: installed (V2 runner, DFlash2 speculator; enter 8 stay 3 hot 3)
+[radiance] fast-reduce hook armed (RADIANCE_USE_R4D_AR=1, all_reduce wrap)
+[radiance.draft] install failed (dynamic draft disabled): ModuleNotFoundError("No module named 'vllm.v1.spec_decode.llm_base_proposer'")
+[radiance.vit] head_dim-72 attention installed
+[radiance.vit] Gemma4 vision attention installed (head_dim 72)
+With `vllm serve`, you should provide the model as a positional argument or in a config file instead of via the `--model` option. The `--model` option will be removed in a future version.
+(APIServer pid=1) INFO 11-28 19:50:42 [startup.py:38] 
+(APIServer pid=1) INFO 11-28 19:50:42 [startup.py:38]        █     █     █▄   ▄█
+(APIServer pid=1) INFO 11-28 19:50:42 [startup.py:38]  ▄▄ ▄█ █     █     █ ▀▄▀ █  version 0.34.0
+(APIServer pid=1) INFO 11-28 19:50:42 [startup.py:38]   █▄█▀ █     █     █     █  model   /model
+(APIServer pid=1) INFO 11-28 19:50:42 [startup.py:38]    ▀▀  ▀▀▀▀▀ ▀▀▀▀▀ ▀     ▀
+(APIServer pid=1) INFO 11-28 19:50:42 [startup.py:38] 
+(APIServer pid=1) INFO 11-28 19:50:42 [startup.py:96] non-default args: {'model_tag': '/model', 'default_chat_template_kwargs': {'reasoning_effort': 'medium'}, 'enable_auto_tool_choice': True, 'tool_call_parser': 'inkling', 'model': '/model', 'max_model_len': 307200, 'served_model_name': ['inkling2-mini'], 'reasoning_parser': 'inkling', 'gpu_memory_utilization': 0.92, 'kv_cache_dtype': 'fp8', 'enable_prefix_caching': True, 'limit_mm_per_prompt': {'image': 0}, 'max_num_seqs': 8, 'async_scheduling': False, 'speculative_config': {'method': 'dflash', 'model': '/models/inkling-2-mini-dflash2', 'num_speculative_tokens': 7, 'draft_sample_method': 'probabilistic', 'attention_backend': 'TRITON_ATTN', 'kv_cache_dtype': 'auto'}, 'compilation_config': {'mode': None, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': [], 'ir_enable_torch_wrap': None, 'splitting_ops': None, 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_token_budget': 5120, 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': None, 'compile_ranges_endpoints': None, 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': None, 'use_breakable_cudagraph': None, 'cudagraph_num_of_warmups': 0, 'cudagraph_capture_sizes': [1, 2, 3, 4, 5, 6, 7, 8, 16, 24, 32, 40, 48, 56, 64], 'prefill_cudagraph_capture_token_sizes': None, 'max_prefill_cudagraph_capture_tokens': None, 'decode_cudagraph_capture_request_sizes': None, 'max_decode_cudagraph_capture_requests': None, 'max_decode_cudagraph_capture_tokens': None, 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': None, 'pass_config': {}, 'max_cudagraph_capture_size': None, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': None, 'static_all_moe_layers': []}}
+(APIServer pid=1) INFO 11-28 19:51:00 [model.py:783] Resolved architecture: Inkling2LoopForConditionalGeneration
+(APIServer pid=1) INFO 11-28 19:51:00 [model.py:833] Defaulting to tokenizer_mode='inkling' for Inkling2LoopForConditionalGeneration
+(APIServer pid=1) INFO 11-28 19:51:00 [model.py:2399] Using max model len 307200
+[radiance.inkling2] decode_attn: splits=1 vec_kv=1 bulk=1 global(block_n=32,warps=2) local(block_n=32,warps=4)
+(APIServer pid=1) INFO 11-28 19:51:00 [model.py:1030] All limits of multimodal modalities supported by the model are set to 0, running in text-only mode.
+(APIServer pid=1) INFO 11-28 19:51:00 [model.py:1087] Disabled mm_prefix attention mode because multimodal inputs are configuration-disabled. Attention backends without mm_prefix support may now be selected.
+(APIServer pid=1) INFO 11-28 19:51:01 [cache.py:514] Using fp8 data type to store kv cache. It reduces the GPU memory footprint and boosts the performance. Meanwhile, it may cause accuracy drop without a proper scaling factor
+(APIServer pid=1) INFO 11-28 19:51:18 [model.py:783] Resolved architecture: DFlash2DraftModel
+(APIServer pid=1) INFO 11-28 19:51:18 [model.py:2399] Using max model len 1048576
+(APIServer pid=1) INFO 11-28 19:51:18 [speculative.py:1582] Overriding draft model max model len from 1048576 to 307200
+(APIServer pid=1) INFO 11-28 19:51:18 [kernel.py:578] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['native'], rotary_embedding=['native'], rotary_embedding_query_only=['native'])
+(APIServer pid=1) WARNING 11-28 19:51:18 [vllm.py:2434] max_num_scheduled_tokens is set to 2048 based on the speculative decoding settings. This may lead to suboptimal performance. Consider increasing max_num_batched_tokens to accommodate the additional draft token slots, or decrease num_speculative_tokens.
+(APIServer pid=1) WARNING 11-28 19:51:18 [vllm.py:2737] cudagraph_capture_sizes and max_cudagraph_capture_size are deprecated. Set the token counts of prefill CUDA graphs with prefill_cudagraph_capture_token_sizes or max_prefill_cudagraph_capture_tokens, and the request counts of decode CUDA graphs with decode_cudagraph_capture_request_sizes or max_decode_cudagraph_capture_requests.
+(APIServer pid=1) INFO 11-28 19:51:20 [numa_utils.py:575] Automatic NUMA binding unavailable on this host; starting unbound. Enable debug logging for the skip reason.
+Module torchcodec.decoders was found but failed to import
+Traceback (most recent call last):
+  File "/opt/vllm/lib/python3.12/site-packages/vllm/utils/import_utils.py", line 413, in _has_module
+    if importlib.util.find_spec(module_name) is None:
+       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "<frozen importlib.util>", line 92, in find_spec
+ModuleNotFoundError: No module named 'torchcodec'
+[radiance.gemm] skinny GEMM kernel ENABLED for M in [6,64]: 256x2048
+[aiter] import [module_aiter_core] under /opt/vllm/lib/python3.12/site-packages/aiter/jit/module_aiter_core.so
+[radiance] preshuffle weight-shuffle-at-load hook installed
+[radiance] decode attn tune installed (verify-batch config, 1 module binding, wide=auto min_fill=0.5)
+[radiance] drafter attn tune installed (window-sliced split-KV for the DFlash drafter, segments=auto)
+[radiance] lookup draft: installed (V2 runner, DFlash2 speculator; enter 8 stay 3 hot 3)
+[radiance] fast-reduce hook armed (RADIANCE_USE_R4D_AR=1, all_reduce wrap)
+[radiance.draft] install failed (dynamic draft disabled): ModuleNotFoundError("No module named 'vllm.v1.spec_decode.llm_base_proposer'")
+[radiance.vit] head_dim-72 attention installed
+[radiance.vit] Gemma4 vision attention installed (head_dim 72)
+(EngineCore pid=426) INFO 11-28 19:51:35 [core.py:154] Initializing a V1 LLM engine (v0.34.0) with config: model='/model', speculative_config=SpeculativeConfig(method='dflash', model='/models/inkling-2-mini-dflash2', num_spec_tokens=7), tokenizer='/model', skip_tokenizer_init=False, tokenizer_mode=inkling, revision=None, tokenizer_revision=None, trust_remote_code=False, dtype=torch.bfloat16, max_seq_len=307200, download_dir=None, load_format=auto, tensor_parallel_size=1, pipeline_parallel_size=1, data_parallel_size=1, decode_context_parallel_size=1, dcp_comm_backend=ag_rs, disable_custom_all_reduce=True, quantization=inkling2, quantization_config=None, enforce_eager=False, aux_output_config=AuxOutputConfig(enable_return_routed_experts=False, max_bytes=None), kv_cache_dtype=fp8, device_config=cuda, structured_outputs_config=StructuredOutputsConfig(backend='auto', disable_any_whitespace=False, disable_additional_properties=False, reasoning_parser='inkling', reasoning_parser_plugin='', enable_in_reasoning=False), observability_config=ObservabilityConfig(show_hidden_metrics_for_version=None, otlp_traces_endpoint=None, collect_detailed_traces=None, per_request_spec_decode_metrics='none', kv_cache_metrics=False, kv_cache_metrics_sample=0.01, custom_histogram_buckets=None, cudagraph_metrics=False, enable_layerwise_nvtx_tracing=False, enable_mfu_metrics=False, enable_mm_processor_stats=False, enable_logging_iteration_details=False, jit_monitor_mode='warn', jit_monitor_verbose=False), seed=0, served_model_name=inkling2-mini, enable_prefix_caching=True, enable_chunked_prefill=True, pooler_config=None, compilation_config={'mode': <CompilationMode.VLLM_COMPILE: 3>, 'debug_dump_path': None, 'cache_dir': '', 'compile_cache_save_format': 'binary', 'backend': 'inductor', 'custom_ops': ['+sparse_attn_indexer', 'none'], 'ir_enable_torch_wrap': True, 'splitting_ops': ['vllm::unified_attention_with_output', 'vllm::unified_mla_attention_with_output', 'vllm::mamba_mixer2', 'vllm::mamba_mixer', 'vllm::short_conv', 'vllm::zaya_cca', 'vllm::qwen4_exp_ple_short_conv', 'vllm::qwen4_exp_qsa_with_output', 'vllm::qwen4_exp_qsa_prepare_with_output', 'vllm::linear_attention', 'vllm::qwen_gdn_attention_core', 'vllm::qwen_gdn_attention_core_fused_norm_packed', 'vllm::qwen_gdn_attention_core_fused_norm_rocm', 'vllm::gdn_attention_core_xpu', 'vllm::olmo_hybrid_gdn_full_forward', 'vllm::sparse_attn_indexer', 'vllm::rocm_aiter_sparse_attn_indexer', 'vllm::deepseek_v4_attention', 'vllm::hpc_rope_norm_forward', 'vllm::step5_csa_attention', 'vllm::unified_kv_cache_update', 'vllm::unified_mla_kv_cache_update'], 'compile_mm_encoder': False, 'cudagraph_mm_encoder': False, 'encoder_cudagraph_token_budgets': [], 'encoder_cudagraph_max_token_budget': 5120, 'encoder_cudagraph_max_vision_items_per_batch': 0, 'encoder_cudagraph_max_frames_per_batch': None, 'cudagraph_decoder_replay': True, 'decoder_replay_cudagraph_capture_sizes': [], 'decoder_replay_trim_threshold': 768, 'compile_sizes': [], 'compile_ranges_endpoints': [2048], 'inductor_compile_config': {'enable_auto_functionalized_v2': False, 'combo_kernels': True, 'benchmark_combo_kernel': True}, 'inductor_passes': {}, 'cudagraph_mode': <CUDAGraphMode.FULL_AND_PIECEWISE: (2, 1)>, 'use_breakable_cudagraph': False, 'cudagraph_num_of_warmups': 1, 'cudagraph_capture_sizes': [1, 2, 3, 4, 5, 6, 7, 8, 16, 24, 32, 40, 48, 56, 64], 'prefill_cudagraph_capture_token_sizes': [1, 2, 3, 4, 5, 6, 7, 8, 16, 24, 32, 40, 48, 56, 64], 'max_prefill_cudagraph_capture_tokens': 64, 'decode_cudagraph_capture_request_sizes': [1, 2, 3, 4, 5, 6, 7, 8], 'max_decode_cudagraph_capture_requests': 8, 'max_decode_cudagraph_capture_tokens': None, 'cudagraph_copy_inputs': False, 'cudagraph_specialize_lora': True, 'use_inductor_graph_partition': False, 'pass_config': {'fuse_norm_quant': False, 'fuse_act_quant': False, 'fuse_attn_quant': False, 'fuse_allreduce_rms': False, 'enable_qk_norm_rope_fusion': False, 'fuse_rope_kvcache_cat_mla': False, 'fuse_act_padding': False, 'fuse_mla_dual_rms_norm': False, 'fuse_rope_kvcache': False, 'fuse_qk_norm_rope_kvcache': False}, 'max_cudagraph_capture_size': 64, 'dynamic_shapes_config': {'type': <DynamicShapesType.BACKED: 'backed'>, 'evaluate_guards': False, 'assume_32_bit_indexing': False}, 'local_cache_dir': None, 'fast_moe_cold_start': False, 'static_all_moe_layers': []}, kernel_config=KernelConfig(ir_op_priority=IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['native'], rotary_embedding=['native'], rotary_embedding_query_only=['native']), enable_flashinfer_autotune=True, enable_flashinfer_mm_encoder_autotune=False, enable_rocm_segmented_attn_autotune=False, enable_rocm_aiter_gemm_warmup=False, enable_cutedsl_warmup=True, enable_jit_warmup=True, monokernel=False, moe_backend='auto', step5_attention_backend='native', sparse_indexer_topk_backend='auto', flashinfer_sparse_mla_kernel='auto', linear_backend='auto', linear_backend_per_quant=None, rdna_hybrid_w4a16_prefill_dequant='disable', b12x_moe_uncompressed_scales=False)
+(EngineCore pid=426) INFO 11-28 19:51:35 [parallel_state.py:1981] world_size=1 rank=0 local_rank=0 distributed_init_method=file:///tmp/vllm_dist_5bfc3a02f5a5405aa09d36e1fdc1a6d5 backend=nccl
+(EngineCore pid=426) INFO 11-28 19:51:35 [parallel_state.py:2461] rank 0 in world size 1 is assigned as DP rank 0, PP rank 0, PCP rank 0, TP rank 0, ETP rank 0, EP rank 0, EPLB rank N/A
+[radiance.inkling2] decode_attn: splits=1 vec_kv=1 bulk=1 global(block_n=32,warps=2) local(block_n=32,warps=4)
+(EngineCore pid=426) INFO 11-28 19:51:37 [model_runner.py:421] Loading model from scratch...
+(EngineCore pid=426) WARNING 11-28 19:51:37 [vllm.py:3941] `torch.compile` is turned on, but the model /model does not support it. Please open an issue on GitHub if you want it to be supported.
+(EngineCore pid=426) INFO 11-28 19:51:37 [base_loader.py:100] Initializing model took 0.070294 seconds
+(EngineCore pid=426) INFO 11-28 19:51:37 [weight_utils.py:1082] Filesystem type for checkpoints: ZFS. Checkpoint size: 18.19 GiB. Available RAM: 17.97 GiB.
+(EngineCore pid=426) INFO 11-28 19:51:37 [weight_utils.py:1112] Auto-prefetch is disabled because the filesystem (ZFS) is not a recognized network FS (NFS/Lustre) and the checkpoint size (18.19 GiB) exceeds 90% of available RAM (17.97 GiB).
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:16<00:00, 16.33s/it]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:16<00:00, 16.33s/it]
+
+(EngineCore pid=426) INFO 11-28 19:51:54 [default_loader.py:581] Loading weights took 16.75 seconds
+RADIANCE_CODA_FP4_PROOF n=1 mxfp8->nvfp4 experts=128 bytes 1051 MB -> 573 MB
+RADIANCE_CODA_FP4_PROOF n=2 mxfp8->nvfp4 experts=128 bytes 1051 MB -> 573 MB
+[rank0]:[W1128 19:51:55.307114751 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.368892792 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.370357446 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.371791622 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.373600964 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.377359271 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.378778038 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.380191144 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.381645659 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.383045632 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.384447627 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.386072572 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.390088764 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.391468287 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.392860414 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.394276988 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.395686148 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.397086570 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.398749917 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.402704784 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.404102972 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.405551335 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.406940026 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.408347733 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.409763715 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.411395733 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.415377660 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.416767533 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.418177083 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.419599157 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.420969874 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.422375527 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.423994651 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.427986637 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.429384725 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.430790578 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.432190661 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.433594270 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.434966290 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.436586064 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.440710620 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.442106574 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.443519991 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.444917950 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.446334032 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.447743472 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.449377304 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.453383606 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.454779581 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.456185304 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.457595545 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.458979097 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.460384179 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.462019122 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.466018051 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.467416150 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.468811733 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.470220051 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.471624452 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.472990510 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.474613091 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.478620335 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.480034494 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.481435328 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.482838345 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.484252724 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.485660642 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.487282371 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.491316325 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.492691932 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.494091753 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.495545186 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.496919810 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.498326445 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.499952362 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.504023917 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.505411346 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.506817279 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.508224124 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.509627122 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.511016925 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.512632473 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.516638775 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.518019751 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.519414153 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.520817501 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.522230838 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.523636471 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.525262388 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.529327200 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.530722334 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.532128037 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.533531475 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.534910257 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.536314297 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.537941928 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.541944783 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.543341439 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.544743926 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.546152905 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.547547557 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.548921260 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.550549021 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.554649730 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.556036718 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.557437823 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.558841942 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.560267362 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.561671552 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.563314622 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.567328708 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.568723020 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.570126709 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.571547270 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.572913919 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.574325654 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.575863074 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 130023424, total: 34208743424).
+[rank0]:[W1128 19:51:55.577700469 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 44040192 bytes (free: 127926272, total: 34208743424).
+RADIANCE_CODA_FP4_PROOF n=3 mxfp8->nvfp4 experts=128 bytes 1051 MB -> 573 MB
+[rank0]:[W1128 19:51:55.648004650 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 169869312 bytes (free: 169869312, total: 34208743424).
+[rank0]:[W1128 19:51:55.659294016 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.668623737 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.672576148 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.674020343 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.675453548 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.676889798 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.678339283 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.679795972 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.681463237 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.685424565 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.686846729 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.688287337 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.689716374 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.691153686 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.692570991 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.694225281 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.698253395 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.699686459 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.701123581 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.702577314 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.704022441 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.705463431 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.707120236 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.711159911 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.712602323 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.714045847 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.715490222 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.716926192 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.718387119 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.720251574 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.724275650 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.725719495 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.727164933 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.728624777 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.730051539 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.731493891 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.733159523 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.737253250 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.738697465 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.740129458 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.741575827 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.742996648 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.744425304 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.746081809 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.750167250 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.751593431 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.753021716 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.754467535 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.755900749 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.757335207 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.758998264 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.763017710 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.764461735 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.765920117 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.767366015 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.768801194 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.770253164 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.771917584 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.775933734 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.777376136 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.778816434 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.780255529 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.781696298 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.783142468 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.784793973 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.788856721 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.790286209 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.791710276 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.793142419 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.794574351 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.795968923 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.797623314 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.801664682 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.803101944 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.804534768 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.805949628 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.807382632 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.808824193 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.810475047 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.814487020 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.815888374 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.817359440 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.818825206 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.820263640 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.821693288 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.823364451 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.827355404 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.828736661 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.830164506 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.831577913 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.832974448 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.834389088 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.836033260 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.840046455 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.841460564 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.842873751 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.844313157 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.845751090 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.847190096 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.848836612 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.852878370 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.854315823 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.855750170 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.857190989 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.858632469 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.860032802 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.861679157 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.865696310 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.867129725 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.868582767 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.869999400 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.871425772 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.872849048 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.874493149 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.878489984 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.879895917 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.881330324 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.882754572 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.884185732 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.885600593 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.887227371 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.891224005 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.892639467 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.894042655 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.895475058 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.896900758 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.898322692 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.899971212 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.903984547 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.905410418 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.906835107 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.908263172 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.909696656 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.911114773 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.912756049 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.916744417 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.918174636 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.919602241 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.921039132 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.922476905 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.923885664 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.925543771 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.929572636 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.930984561 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.932410011 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.933833848 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:55.935290557 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.936717660 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.938371539 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.942401746 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.943795988 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.945226898 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.946667808 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.948090823 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.949515822 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.951163470 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.955171706 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.956596575 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.957989083 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.959421967 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.960855763 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.962287604 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.963939971 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.967932478 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.969353339 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.970781635 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.972219428 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.973643345 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.975058626 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.976700583 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.980698940 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.982143576 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.983590517 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.985026537 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.986459692 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.987859263 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.989518472 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.993512532 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.994898948 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.996326472 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.997760920 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.999195587 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.000618151 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.002239950 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.006262043 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.007678766 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.009096983 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.010514678 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.011936622 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.013372982 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.015020920 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.018992047 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.020426814 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.021849479 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.023289647 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.024715788 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.026155735 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.027798554 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.031813393 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.033242349 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.034686394 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.036112826 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.037548636 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.038952154 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.040509232 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 23068672 bytes (free: 132120576, total: 34208743424).
+[rank0]:[W1128 19:51:56.042302884 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 44040192 bytes (free: 132120576, total: 34208743424).
+RADIANCE_CODA_FP4_PROOF n=4 mxfp8->nvfp4 experts=128 bytes 1051 MB -> 573 MB
+[rank0]:[W1128 19:51:56.140949534 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 150994944 bytes (free: 165675008, total: 34208743424).
+[rank0]:[W1128 19:51:56.149306746 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 56623104 bytes (free: 121634816, total: 34208743424).
+[rank0]:[W1128 19:51:56.151365376 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 56623104 bytes (free: 150994944, total: 34208743424).
+[rank0]:[W1128 19:51:56.154280467 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 75497472 bytes (free: 180355072, total: 34208743424).
+[rank0]:[W1128 19:51:56.157520529 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 150994944 bytes (free: 180355072, total: 34208743424).
+[rank0]:[W1128 19:51:56.296845859 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 232783872 bytes (free: 301989888, total: 34208743424).
+[rank0]:[W1128 19:51:56.376369355 HIPCachingAllocator.cpp:3934] memory allocation failed with OOM on device 0 while trying to allocate 463470592 bytes (free: 515899392, total: 34208743424).
+[radiance.inkling2.mxfp4dense] MODE=gemv: 49 weights registered after the target, 619 MiB of MXFP4
+(EngineCore pid=426) INFO 11-28 19:51:56 [utils.py:417] Backends selected for Inkling2LoopForConditionalGeneration (/model):
+(EngineCore pid=426) INFO 11-28 19:51:56 [utils.py:417]   layer     | count | backend                  | modules
+(EngineCore pid=426) INFO 11-28 19:51:56 [utils.py:417]   attention |    24 | INKLING_SCONV_SWA        | model.layers.[0-23].conv_state
+(EngineCore pid=426) INFO 11-28 19:51:56 [utils.py:417]   attention |    48 | FLASH_ATTN               | model.layers.[0-23].attn, model.layers.[6-17].attn.pass_caches.[0-1]
+(EngineCore pid=426) INFO 11-28 19:51:56 [utils.py:417]   linear    |    50 | unquantized [w=bfloat16] | model.embed_tokens, model.layers.[0-23].attn.{qkvr,wo_ud}, lm_head
+(EngineCore pid=426) INFO 11-28 19:51:56 [eagle3_utils.py:30] Using Eagle3 auxiliary layers from config: (5, 23, 41, 48)
+(EngineCore pid=426) INFO 11-28 19:51:56 [kernel.py:578] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['native'], rotary_embedding=['native'], rotary_embedding_query_only=['native'])
+(EngineCore pid=426) WARNING 11-28 19:51:56 [vllm.py:2434] max_num_scheduled_tokens is set to 2048 based on the speculative decoding settings. This may lead to suboptimal performance. Consider increasing max_num_batched_tokens to accommodate the additional draft token slots, or decrease num_speculative_tokens.
+(EngineCore pid=426) WARNING 11-28 19:51:56 [compilation.py:1537] Op 'sparse_attn_indexer' doesn't exist (or wasn't imported/registered), enabling with '+sparse_attn_indexer' has no effect
+(EngineCore pid=426) INFO 11-28 19:51:56 [base_loader.py:100] Initializing model took 0.120165 seconds
+(EngineCore pid=426) INFO 11-28 19:51:56 [weight_utils.py:1082] Filesystem type for checkpoints: ZFS. Checkpoint size: 0.92 GiB. Available RAM: 17.94 GiB.
+(EngineCore pid=426) INFO 11-28 19:51:56 [weight_utils.py:1105] Auto-prefetch is disabled because the filesystem (ZFS) is not a recognized network FS (NFS/Lustre). If you want to force prefetching, start vLLM with --safetensors-load-strategy=prefetch.
+Loading safetensors checkpoint shards:   0% Completed | 0/1 [00:00<?, ?it/s]
+Loading safetensors checkpoint shards: 100% Completed | 1/1 [00:00<00:00, 297.26it/s]
+
+(EngineCore pid=426) INFO 11-28 19:51:58 [default_loader.py:581] Loading weights took 1.45 seconds
+[radiance.inkling2] dflash_mxfp4: quantized 21 linear tensors (+fused_kv=True)
+[radiance.inkling2] dflash_head: released the dead shared bf16 lm_head
+(EngineCore pid=426) INFO 11-28 19:51:58 [utils.py:417] Backends selected for DFlash2Qwen3ForCausalLM (/models/inkling-2-mini-dflash2):
+(EngineCore pid=426) INFO 11-28 19:51:58 [utils.py:417]   layer     | count | backend                  | modules
+(EngineCore pid=426) INFO 11-28 19:51:58 [utils.py:417]   attention |     5 | TRITON_ATTN              | model.layers.[0-4].self_attn.attn
+(EngineCore pid=426) INFO 11-28 19:51:58 [utils.py:417]   linear    |    21 | _MXFP4DraftLinearMethod  | model.layers.[0-4].self_attn.{qkv_proj,o_proj}, model.layers.[0-4].mlp.{gate_up_proj,down_proj}, model.fc
+(EngineCore pid=426) INFO 11-28 19:51:58 [utils.py:417]   linear    |    13 | unquantized [w=bfloat16] | model.layers.[0-4].attention_conv.kernel_projection, model.layers.[0-4].mlp_conv.kernel_projection, model.candidate_selector.hidden_projection, model.embed_tokens, lm_head
+[radiance.w4a16] post-load: gate_up+silu fused 0, GDN qkvz+ba merged 0, drafter conv projections int4 0
+(EngineCore pid=426) INFO 11-28 19:51:58 [model_runner.py:470] Model loading took 15.14 GiB memory and 20.682707 seconds
+(EngineCore pid=426) INFO 11-28 19:51:58 [torch_utils.py:302] Reducing Torch threads from 8 to 1 for serving. Set OMP_NUM_THREADS in the external environment to override.
+(EngineCore pid=426) INFO 11-28 19:51:58 [utils.py:428] Using LBNHC KV cache layout.
+(EngineCore pid=426) WARNING 11-28 19:51:58 [kv_cache_planning.py:522] Add 3 padding layers, may waste at most 60.00% KV cache memory
+RADIANCE_LOOPCD_PROOF loops=3/3 loopcd=0 omega=0.0 capture_ids=(5, 23, 41, 48)->(5, 23, 41, 48) mode=early_exit first=0 bank=none msg_scale=1.0
+(EngineCore pid=426) INFO 11-28 19:51:59 [caching.py:368] reconstructed serializable fn from standalone compile artifacts. num_artifacts=3 num_submods=6
+(EngineCore pid=426) INFO 11-28 19:51:59 [decorators.py:327] [dflash_head] Directly load AOT compilation from path /root/.cache/vllm/torch_compile_cache/torch_aot_compile/3475c02ef72ba053a2b1aa32838910a07665faaf6b80bf48b23ef45f04f83e9f/rank_0_0/model
+(EngineCore pid=426) INFO 11-28 19:51:59 [monitor.py:62] [dflash_head] torch.compile took 0.27 s in total
+(EngineCore pid=426) INFO 11-28 19:51:59 [monitor.py:91] [dflash_head] Initial profiling/warmup run took 0.01 s
+(EngineCore pid=426) INFO 11-28 19:51:59 [caching.py:368] reconstructed serializable fn from standalone compile artifacts. num_artifacts=1 num_submods=1
+(EngineCore pid=426) INFO 11-28 19:51:59 [decorators.py:327] [dflash2_candidate_selector] Directly load AOT compilation from path /root/.cache/vllm/torch_compile_cache/torch_aot_compile/008405ada0eda19b356d7749f26f966bd3e01d667339afdf87c0c0212b8741d9/rank_0_0/model
+(EngineCore pid=426) INFO 11-28 19:51:59 [monitor.py:62] [dflash2_candidate_selector] torch.compile took 0.01 s in total
+(EngineCore pid=426) INFO 11-28 19:51:59 [monitor.py:91] [dflash2_candidate_selector] Initial profiling/warmup run took 0.01 s
+(EngineCore pid=426) INFO 11-28 19:52:00 [gpu_worker.py:846] Available KV cache memory: 13.16 GiB
+(EngineCore pid=426) INFO 11-28 19:52:00 [kv_cache_utils.py:838] kv cache group sizes (16, 16, 16, 16, 16, 16, 128, 128, 128, 128, 128, 128, 64)
+(EngineCore pid=426) INFO 11-28 19:52:00 [kv_cache_utils.py:839] kv lcm block sizes 128
+(EngineCore pid=426) WARNING 11-28 19:52:00 [compilation.py:1687] Cudagraph mode FULL_AND_PIECEWISE requires piecewise capture, but the loaded model provides neither a compiled submodule nor breakable CUDA graphs. Overriding to FULL_DECODE_ONLY.
+(EngineCore pid=426) INFO 11-28 19:52:00 [kernel_warmup.py:298] JIT kernel warmup starting.
+JIT kernel warmup (40 compile keys):   0%|          | 0/4 [00:00<?, ?kernel/s]JIT kernel warmup (40 compile keys):  75%|███████▌  | 3/4 [00:00<00:00, 29.74kernel/s, _DecoratedTritonJitKernel (16 keys)]JIT kernel warmup (40 compile keys): 100%|██████████| 4/4 [00:00<00:00, 31.48kernel/s, _DecoratedTritonJitKernel (8 keys)] 
+(EngineCore pid=426) INFO 11-28 19:52:00 [kernel_warmup.py:308] JIT kernel warmup finished in 0.17s.
+(EngineCore pid=426) INFO 11-28 19:52:00 [_ll_router_common.py:28] cuteDSL (CUTLASS Python) not available, ll_bf16_gemm disabled
+[radiance.dflash_skip] RADIANCE_DFLASH_PREFILL_WINDOW_SKIP ignored: prefix caching is on
+[radiance.attn_drafter] split-KV active: kv_mode=0 nqpkv=4 block_m=32
+[radiance] drafter attn plan: window=2048 q_len<=8 split-KV BLOCK_M=32 TILE=32 warps=4 splits=16 (seqs=8 tokens=64)
+[radiance] lookup draft: active (enter 8 stay 3 hot 3, sources > 2048 tokens back, point-mass draft distribution, steps 7, history from (8, 307200) int32)
+Capturing CUDA graphs (FULL):   0%|          | 0/8 [00:00<?, ?it/s]Capturing CUDA graphs (FULL):  12%|█▎        | 1/8 [00:00<00:00,  7.78it/s]Capturing CUDA graphs (FULL):  25%|██▌       | 2/8 [00:00<00:00,  7.57it/s]Capturing CUDA graphs (FULL):  38%|███▊      | 3/8 [00:00<00:00,  7.47it/s]Capturing CUDA graphs (FULL):  50%|█████     | 4/8 [00:00<00:00,  7.50it/s]Capturing CUDA graphs (FULL):  62%|██████▎   | 5/8 [00:00<00:00,  7.25it/s]Capturing CUDA graphs (FULL):  75%|███████▌  | 6/8 [00:00<00:00,  7.15it/s]Capturing CUDA graphs (FULL):  88%|████████▊ | 7/8 [00:00<00:00,  7.35it/s]Capturing CUDA graphs (FULL): 100%|██████████| 8/8 [00:01<00:00,  7.68it/s]
+(EngineCore pid=426) INFO 11-28 19:52:03 [speculator.py:179] Capturing model for DFlash2 speculator...
+Capturing dflash2 CUDA graphs (FULL):   0%|          | 0/8 [00:00<?, ?it/s]Capturing dflash2 CUDA graphs (FULL):  88%|████████▊ | 7/8 [00:00<00:00, 66.26it/s]Capturing dflash2 CUDA graphs (FULL): 100%|██████████| 8/8 [00:00<00:00, 63.75it/s]
+(EngineCore pid=426) INFO 11-28 19:52:04 [model_runner.py:1256] Graph capturing finished in 2 secs, took 0.50 GiB
+(EngineCore pid=426) INFO 11-28 19:52:04 [gpu_worker.py:1229] Free memory on device (31.46/31.86 GiB) on startup. Desired GPU memory utilization is (0.92, 29.31 GiB). Actual usage is 15.53 GiB for consumed memory (weights + non-torch), 0.62 GiB for peak activation, and 0.5 GiB for CUDAGraph memory. Replace gpu_memory_utilization config with `--kv-cache-memory=13433098159` (12.51 GiB) to fit into requested memory, or `--kv-cache-memory=15737784320` (14.66 GiB) to fully utilize gpu memory. Current kv cache memory in use is 13.16 GiB.
+(EngineCore pid=426) INFO 11-28 19:52:04 [jit_monitor.py:87] Kernel JIT monitor activated; monitored JIT compilations during inference will use mode=warn.
+(EngineCore pid=426) INFO 11-28 19:52:04 [rocm_device_memory.py:174] Free device memory: 14.97 GiB reported, 0.46 GiB more by the exact VRAM count.
+(EngineCore pid=426) INFO 11-28 19:52:04 [extensible_kv_cache.py:700] Memory after warmup: 15.44 GiB free, 0.02 GiB committed to the KV cache, 2.36 GiB kept for transient activations (1.57 GiB allocated at peak, 2.36 GiB of torch reservation growth); 5168 KV cache blocks (10.09 GiB) fit within the requested 29.31 GiB. Torch may reserve up to 20.11 GiB.
+[radiance] R4D kernel selection: libr4d 0.5.0, 37 kernels built, 2 of 2 queries resolved
+[radiance]   gemm_nt   M=64 K=5120 dtype=bf16
+[radiance]             -> gemm_bf16_nt_m64
+[radiance]   attn_vit  head_dim=72 gqa=1 causal=0 q_dtype=bf16 kv_dtype=bf16
+[radiance]             -> attn_vit_h72_bf16
+(EngineCore pid=426) INFO 11-28 19:52:04 [kv_cache_utils.py:1123] GPU KV cache size: 470,961 tokens, Maximum concurrency for 307,200 tokens per request: 1.53x
+(EngineCore pid=426) INFO 11-28 19:52:05 [extensible_kv_cache.py:536] Extended KV cache to 5168 blocks (10.09 GiB).
+(EngineCore pid=426) INFO 11-28 19:52:05 [core.py:450] init engine (profile, create kv cache, warmup model) took 6.76 s (compilation: 0.28 s)
+(EngineCore pid=426) INFO 11-28 19:52:06 [kernel.py:578] Final IR op priority after setting platform defaults: IrOpPriorityConfig(rms_norm=['native'], fused_add_rms_norm=['native'], gelu_and_mul_sparse=['native'], rotary_embedding=['native'], rotary_embedding_query_only=['native'])
+(APIServer pid=1) INFO 11-28 19:52:06 [entry.py:135] Supported tasks: ['generate']
+(APIServer pid=1) INFO 11-28 19:52:06 [factories.py:107] Scale-out endpoints are disabled. Restart vllm serve with --enable-scale-out to enable them.
+(APIServer pid=1) INFO 11-28 19:52:06 [parser_manager.py:36] "auto" tool choice has been enabled.
+(APIServer pid=1) WARNING 11-28 19:52:06 [model.py:2116] Default vLLM sampling parameters have been overridden by the model's `generation_config.json`: `{'temperature': 1.0}`. If this is not intended, please relaunch vLLM instance with `--generation-config vllm`.
+(APIServer pid=1) INFO 11-28 19:52:06 [entry.py:139] Starting vLLM server on http://0.0.0.0:8000
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:189] Available routes are:
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /openapi.json, Methods: GET, HEAD
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /docs, Methods: GET, HEAD
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /docs/oauth2-redirect, Methods: GET, HEAD
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /redoc, Methods: GET, HEAD
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /load, Methods: GET
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /version, Methods: GET
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /kv_event_sources, Methods: GET
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /health, Methods: GET
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /metrics, Methods: GET
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /tokenize, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /detokenize, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/models, Methods: GET
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/systemone, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/decisions, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /ping, Methods: GET
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /ping, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /invocations, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/chat/completions, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/chat/completions/batch, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/responses, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/responses/{response_id}, Methods: GET
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/responses/{response_id}/cancel, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/completions, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/messages, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/messages/count_tokens, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /generative_scoring, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /scale_elastic_ep, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /is_scaling_elastic_ep, Methods: POST
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/chat/completions/render, Methods: POST (disabled)
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/messages/render, Methods: POST (disabled)
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/completions/render, Methods: POST (disabled)
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/responses/render, Methods: POST (disabled)
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/chat/completions/derender, Methods: POST (disabled)
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /v1/completions/derender, Methods: POST (disabled)
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /inference/v1/generate, Methods: POST (disabled)
+(APIServer pid=1) INFO 11-28 19:52:06 [launcher.py:199] Route: /inference/v1/abort_requests, Methods: POST (disabled)
+INFO:     Started server process [1]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     172.17.0.1:45284 - "GET /health HTTP/1.1" 200 OK
+INFO:     172.17.0.1:45298 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:45306 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(EngineCore pid=426) WARNING 11-28 19:52:08 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _seq_metadata_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=426) WARNING 11-28 19:52:08 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _attn_prologue_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=426) WARNING 11-28 19:52:08 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _rel_attention_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=426) WARNING 11-28 19:52:08 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _sconv_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=426) WARNING 11-28 19:52:08 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _route_tokens_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=426) WARNING 11-28 19:52:08 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _situ_quantize_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+INFO:     172.17.0.1:45322 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:45330 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:45336 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:41328 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(EngineCore pid=426) WARNING 11-28 19:52:12 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _attn_res_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=426) WARNING 11-28 19:52:12 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _k_group_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=426) WARNING 11-28 19:52:12 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _scatter_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=426) WARNING 11-28 19:52:12 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _dequant_act. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=426) WARNING 11-28 19:52:13 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _expert_gemm_v2. This causes a latency spike; consider extending warmup to cover this shape/config.
+(EngineCore pid=426) WARNING 11-28 19:52:13 [jit_monitor.py:143] Triton kernel JIT compilation during inference: _combine_kernel. This causes a latency spike; consider extending warmup to cover this shape/config.
+INFO:     172.17.0.1:41330 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:41342 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:52:17 [loggers.py:347] Engine 000: Avg prompt throughput: 2296.0 tokens/s, Avg generation throughput: 0.6 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 6 reqs, GPU KV cache usage: 19.4%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:41350 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:41362 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:52:27 [loggers.py:347] Engine 000: Avg prompt throughput: 1626.7 tokens/s, Avg generation throughput: 0.2 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 2 reqs, GPU KV cache usage: 22.5%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:57034 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:52:37 [loggers.py:347] Engine 000: Avg prompt throughput: 3207.2 tokens/s, Avg generation throughput: 0.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 22.5%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:45724 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:52:47 [loggers.py:347] Engine 000: Avg prompt throughput: 3207.6 tokens/s, Avg generation throughput: 0.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 22.8%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:50584 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:52:57 [loggers.py:347] Engine 000: Avg prompt throughput: 3208.0 tokens/s, Avg generation throughput: 0.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 22.8%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:42498 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:53:07 [loggers.py:347] Engine 000: Avg prompt throughput: 3208.7 tokens/s, Avg generation throughput: 0.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 23.1%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:53:17 [loggers.py:347] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 0 reqs, GPU KV cache usage: 27.2%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:54840 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:53:27 [loggers.py:347] Engine 000: Avg prompt throughput: 6410.8 tokens/s, Avg generation throughput: 0.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 21.9%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:53:37 [loggers.py:347] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 0 reqs, GPU KV cache usage: 26.2%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:33406 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:53:47 [loggers.py:347] Engine 000: Avg prompt throughput: 6410.3 tokens/s, Avg generation throughput: 0.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 20.7%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:53:57 [loggers.py:347] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 0 reqs, GPU KV cache usage: 25.0%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:43092 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:54:07 [loggers.py:347] Engine 000: Avg prompt throughput: 6409.8 tokens/s, Avg generation throughput: 0.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 17.6%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:54:17 [loggers.py:347] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 0 reqs, GPU KV cache usage: 24.1%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:56972 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:54:37 [loggers.py:347] Engine 000: Avg prompt throughput: 6410.6 tokens/s, Avg generation throughput: 0.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 22.8%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:54:47 [loggers.py:347] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 0 reqs, GPU KV cache usage: 26.8%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:51048 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:55:47 [loggers.py:347] Engine 000: Avg prompt throughput: 14993.0 tokens/s, Avg generation throughput: 0.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 22.8%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:55:57 [loggers.py:347] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 0 reqs, GPU KV cache usage: 26.8%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:54876 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:56:57 [loggers.py:347] Engine 000: Avg prompt throughput: 14993.0 tokens/s, Avg generation throughput: 0.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 22.5%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:57:07 [loggers.py:347] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 0 reqs, GPU KV cache usage: 26.5%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:48418 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:58:07 [loggers.py:347] Engine 000: Avg prompt throughput: 14995.2 tokens/s, Avg generation throughput: 0.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 21.9%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:58:17 [loggers.py:347] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 0 reqs, GPU KV cache usage: 26.2%, Prefix cache hit rate: 0.0%
+INFO:     172.17.0.1:49010 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:49018 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:49034 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:49036 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:59:17 [loggers.py:347] Engine 000: Avg prompt throughput: 15003.6 tokens/s, Avg generation throughput: 65.8 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 3 reqs, GPU KV cache usage: 0.7%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:59:17 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 4.19, Accepted throughput: 50.40 tokens/s, Drafted throughput: 110.59 tokens/s, Accepted: 504 tokens, Drafted: 1106 tokens, Verified: 1106 tokens, Per-position acceptance rate: 0.905, 0.753, 0.525, 0.392, 0.259, 0.190, 0.165, Avg Draft acceptance rate: 45.6%
+INFO:     172.17.0.1:49046 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:56256 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:56264 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:56276 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:59:27 [loggers.py:347] Engine 000: Avg prompt throughput: 15.9 tokens/s, Avg generation throughput: 110.1 tokens/s, Running: 2 reqs, Waiting: 0 reqs, Finished: 3 reqs, GPU KV cache usage: 0.8%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:59:27 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 4.23, Accepted throughput: 84.60 tokens/s, Drafted throughput: 183.40 tokens/s, Accepted: 846 tokens, Drafted: 1834 tokens, Verified: 1834 tokens, Per-position acceptance rate: 0.897, 0.718, 0.565, 0.385, 0.286, 0.206, 0.172, Avg Draft acceptance rate: 46.1%
+INFO:     172.17.0.1:40476 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40482 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:59:37 [loggers.py:347] Engine 000: Avg prompt throughput: 7.9 tokens/s, Avg generation throughput: 147.4 tokens/s, Running: 0 reqs, Waiting: 0 reqs, Finished: 4 reqs, GPU KV cache usage: 0.0%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:59:37 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 4.23, Accepted throughput: 112.79 tokens/s, Drafted throughput: 244.28 tokens/s, Accepted: 1128 tokens, Drafted: 2443 tokens, Verified: 2443 tokens, Per-position acceptance rate: 0.900, 0.699, 0.521, 0.398, 0.307, 0.229, 0.178, Avg Draft acceptance rate: 46.2%
+INFO:     172.17.0.1:40486 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40488 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:52108 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:52120 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:52136 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:52152 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:52162 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:52168 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:59:47 [loggers.py:347] Engine 000: Avg prompt throughput: 19.8 tokens/s, Avg generation throughput: 160.1 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 4 reqs, GPU KV cache usage: 0.5%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:59:47 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 4.26, Accepted throughput: 123.40 tokens/s, Drafted throughput: 264.59 tokens/s, Accepted: 1234 tokens, Drafted: 2646 tokens, Verified: 2646 tokens, Per-position acceptance rate: 0.870, 0.701, 0.526, 0.397, 0.323, 0.249, 0.198, Avg Draft acceptance rate: 46.6%
+INFO:     172.17.0.1:36644 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:36642 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:36650 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:36658 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 19:59:57 [loggers.py:347] Engine 000: Avg prompt throughput: 27.4 tokens/s, Avg generation throughput: 226.8 tokens/s, Running: 4 reqs, Waiting: 0 reqs, Finished: 4 reqs, GPU KV cache usage: 2.2%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 19:59:57 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 4.36, Accepted throughput: 175.58 tokens/s, Drafted throughput: 366.07 tokens/s, Accepted: 1756 tokens, Drafted: 3661 tokens, Verified: 3661 tokens, Per-position acceptance rate: 0.889, 0.717, 0.551, 0.428, 0.323, 0.249, 0.201, Avg Draft acceptance rate: 48.0%
+INFO:     172.17.0.1:50292 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:50294 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:50300 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:50310 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 20:00:07 [loggers.py:347] Engine 000: Avg prompt throughput: 15.7 tokens/s, Avg generation throughput: 226.3 tokens/s, Running: 3 reqs, Waiting: 0 reqs, Finished: 5 reqs, GPU KV cache usage: 2.1%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 20:00:07 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 4.40, Accepted throughput: 175.60 tokens/s, Drafted throughput: 361.89 tokens/s, Accepted: 1756 tokens, Drafted: 3619 tokens, Verified: 3619 tokens, Per-position acceptance rate: 0.880, 0.725, 0.565, 0.445, 0.321, 0.261, 0.199, Avg Draft acceptance rate: 48.5%
+INFO:     172.17.0.1:50322 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:50318 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:50334 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:50348 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:35344 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:35352 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:35358 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:35356 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:35368 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:35372 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:35384 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:35392 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 20:00:17 [loggers.py:347] Engine 000: Avg prompt throughput: 47.2 tokens/s, Avg generation throughput: 252.7 tokens/s, Running: 8 reqs, Waiting: 0 reqs, Finished: 7 reqs, GPU KV cache usage: 3.8%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 20:00:17 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 4.78, Accepted throughput: 200.20 tokens/s, Drafted throughput: 370.99 tokens/s, Accepted: 2002 tokens, Drafted: 3710 tokens, Verified: 3710 tokens, Per-position acceptance rate: 0.900, 0.760, 0.619, 0.509, 0.391, 0.328, 0.270, Avg Draft acceptance rate: 54.0%
+INFO:     172.17.0.1:59450 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59458 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59444 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59462 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59468 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59482 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59506 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59490 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 20:00:27 [loggers.py:347] Engine 000: Avg prompt throughput: 31.5 tokens/s, Avg generation throughput: 261.7 tokens/s, Running: 8 reqs, Waiting: 0 reqs, Finished: 8 reqs, GPU KV cache usage: 2.9%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 20:00:27 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 3.98, Accepted throughput: 196.47 tokens/s, Drafted throughput: 461.24 tokens/s, Accepted: 1965 tokens, Drafted: 4613 tokens, Verified: 4613 tokens, Per-position acceptance rate: 0.880, 0.692, 0.517, 0.335, 0.232, 0.179, 0.146, Avg Draft acceptance rate: 42.6%
+(APIServer pid=1) INFO 11-28 20:00:37 [loggers.py:347] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 312.4 tokens/s, Running: 0 reqs, Waiting: 0 reqs, Finished: 8 reqs, GPU KV cache usage: 0.0%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 20:00:37 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 4.04, Accepted throughput: 237.19 tokens/s, Drafted throughput: 545.27 tokens/s, Accepted: 2372 tokens, Drafted: 5453 tokens, Verified: 5453 tokens, Per-position acceptance rate: 0.872, 0.678, 0.493, 0.368, 0.272, 0.204, 0.158, Avg Draft acceptance rate: 43.5%
+INFO:     172.17.0.1:60686 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:60708 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:60724 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:60698 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:60728 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:60740 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:60748 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:60760 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 20:00:47 [loggers.py:347] Engine 000: Avg prompt throughput: 31.5 tokens/s, Avg generation throughput: 320.0 tokens/s, Running: 0 reqs, Waiting: 0 reqs, Finished: 8 reqs, GPU KV cache usage: 0.0%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 20:00:47 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 4.26, Accepted throughput: 246.77 tokens/s, Drafted throughput: 529.84 tokens/s, Accepted: 2468 tokens, Drafted: 5299 tokens, Verified: 5299 tokens, Per-position acceptance rate: 0.872, 0.699, 0.536, 0.402, 0.306, 0.248, 0.197, Avg Draft acceptance rate: 46.6%
+INFO:     172.17.0.1:39416 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:39420 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:39434 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:39444 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:39448 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:39462 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:39476 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:39482 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 20:00:57 [loggers.py:347] Engine 000: Avg prompt throughput: 31.5 tokens/s, Avg generation throughput: 313.4 tokens/s, Running: 3 reqs, Waiting: 0 reqs, Finished: 5 reqs, GPU KV cache usage: 2.7%, Prefix cache hit rate: 0.0%
+(APIServer pid=1) INFO 11-28 20:00:57 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 4.40, Accepted throughput: 242.40 tokens/s, Drafted throughput: 499.10 tokens/s, Accepted: 2424 tokens, Drafted: 4991 tokens, Verified: 4991 tokens, Per-position acceptance rate: 0.872, 0.708, 0.565, 0.460, 0.330, 0.254, 0.210, Avg Draft acceptance rate: 48.6%
+INFO:     172.17.0.1:40830 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40838 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40846 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40848 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40852 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40862 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40864 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:40866 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:49380 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:49382 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:49396 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:49400 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:49406 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:49418 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 20:01:07 [loggers.py:347] Engine 000: Avg prompt throughput: 799.9 tokens/s, Avg generation throughput: 78.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 5 reqs, GPU KV cache usage: 3.1%, Prefix cache hit rate: 1.5%
+(APIServer pid=1) INFO 11-28 20:01:07 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 3.03, Accepted throughput: 53.00 tokens/s, Drafted throughput: 182.70 tokens/s, Accepted: 530 tokens, Drafted: 1827 tokens, Verified: 1827 tokens, Per-position acceptance rate: 0.762, 0.510, 0.326, 0.192, 0.115, 0.077, 0.050, Avg Draft acceptance rate: 29.0%
+INFO:     172.17.0.1:49424 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:49432 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:49448 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59552 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59558 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59564 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59570 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59578 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59580 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59588 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59598 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59612 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59614 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59630 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:59642 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 20:01:17 [loggers.py:347] Engine 000: Avg prompt throughput: 2.1 tokens/s, Avg generation throughput: 48.6 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 2 reqs, GPU KV cache usage: 22.5%, Prefix cache hit rate: 2.8%
+(APIServer pid=1) INFO 11-28 20:01:17 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 2.83, Accepted throughput: 31.90 tokens/s, Drafted throughput: 121.79 tokens/s, Accepted: 319 tokens, Drafted: 1218 tokens, Verified: 1218 tokens, Per-position acceptance rate: 0.759, 0.431, 0.264, 0.172, 0.098, 0.063, 0.046, Avg Draft acceptance rate: 26.2%
+(APIServer pid=1) INFO 11-28 20:01:27 [loggers.py:347] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 0 reqs, GPU KV cache usage: 26.5%, Prefix cache hit rate: 2.8%
+INFO:     172.17.0.1:44956 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:44958 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:44968 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 20:01:37 [loggers.py:347] Engine 000: Avg prompt throughput: 5587.2 tokens/s, Avg generation throughput: 46.8 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 11.4%, Prefix cache hit rate: 8.0%
+(APIServer pid=1) INFO 11-28 20:01:37 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 2.58, Accepted throughput: 28.60 tokens/s, Drafted throughput: 126.70 tokens/s, Accepted: 286 tokens, Drafted: 1267 tokens, Verified: 1267 tokens, Per-position acceptance rate: 0.674, 0.403, 0.243, 0.110, 0.072, 0.050, 0.028, Avg Draft acceptance rate: 22.6%
+INFO:     172.17.0.1:44978 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:44986 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:44998 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:45014 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:45024 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:45034 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51578 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51582 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51590 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51596 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51604 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51618 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51634 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51644 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51652 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51660 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51664 - "POST /tokenize HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51680 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51690 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 20:01:47 [loggers.py:347] Engine 000: Avg prompt throughput: 19.0 tokens/s, Avg generation throughput: 73.2 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 3 reqs, GPU KV cache usage: 28.1%, Prefix cache hit rate: 19.5%
+(APIServer pid=1) INFO 11-28 20:01:47 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 3.09, Accepted throughput: 49.40 tokens/s, Drafted throughput: 165.20 tokens/s, Accepted: 494 tokens, Drafted: 1652 tokens, Verified: 1652 tokens, Per-position acceptance rate: 0.767, 0.466, 0.331, 0.225, 0.144, 0.093, 0.068, Avg Draft acceptance rate: 29.9%
+(APIServer pid=1) INFO 11-28 20:01:57 [loggers.py:347] Engine 000: Avg prompt throughput: 0.0 tokens/s, Avg generation throughput: 0.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 0 reqs, GPU KV cache usage: 32.1%, Prefix cache hit rate: 19.5%
+INFO:     172.17.0.1:51164 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51176 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51190 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 20:02:37 [loggers.py:347] Engine 000: Avg prompt throughput: 8628.7 tokens/s, Avg generation throughput: 35.9 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 1 reqs, GPU KV cache usage: 24.4%, Prefix cache hit rate: 27.0%
+(APIServer pid=1) INFO 11-28 20:02:37 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 3.28, Accepted throughput: 24.80 tokens/s, Drafted throughput: 76.30 tokens/s, Accepted: 248 tokens, Drafted: 763 tokens, Verified: 763 tokens, Per-position acceptance rate: 0.798, 0.560, 0.339, 0.220, 0.156, 0.110, 0.092, Avg Draft acceptance rate: 32.5%
+INFO:     172.17.0.1:51192 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51208 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:51214 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:37182 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:37198 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:37200 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:37206 - "GET /metrics HTTP/1.1" 200 OK
+INFO:     172.17.0.1:37210 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:37218 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 20:02:47 [loggers.py:347] Engine 000: Avg prompt throughput: 10.8 tokens/s, Avg generation throughput: 110.9 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 4 reqs, GPU KV cache usage: 0.7%, Prefix cache hit rate: 38.4%
+(APIServer pid=1) INFO 11-28 20:02:47 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 3.29, Accepted throughput: 77.50 tokens/s, Drafted throughput: 236.61 tokens/s, Accepted: 775 tokens, Drafted: 2366 tokens, Verified: 2366 tokens, Per-position acceptance rate: 0.775, 0.553, 0.385, 0.222, 0.157, 0.121, 0.080, Avg Draft acceptance rate: 32.8%
+INFO:     172.17.0.1:37230 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:37244 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:43506 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:43510 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:43526 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+INFO:     172.17.0.1:43532 - "POST /v1/chat/completions HTTP/1.1" 200 OK
+(APIServer pid=1) INFO 11-28 20:02:57 [loggers.py:347] Engine 000: Avg prompt throughput: 38.4 tokens/s, Avg generation throughput: 207.0 tokens/s, Running: 1 reqs, Waiting: 0 reqs, Finished: 6 reqs, GPU KV cache usage: 0.7%, Prefix cache hit rate: 38.4%
+(APIServer pid=1) INFO 11-28 20:02:57 [metrics.py:136] SpecDecoding metrics: Mean acceptance length: 4.91, Accepted throughput: 165.49 tokens/s, Drafted throughput: 296.09 tokens/s, Accepted: 1655 tokens, Drafted: 2961 tokens, Verified: 2961 tokens, Per-position acceptance rate: 0.913, 0.780, 0.674, 0.530, 0.421, 0.326, 0.270, Avg Draft acceptance rate: 55.9%

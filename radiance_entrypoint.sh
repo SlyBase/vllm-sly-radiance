@@ -117,14 +117,17 @@ case "${_target,,} ${_cfg,,} ${_parser,,}" in
     [[ "${*,,}" =~ $_dflash ]] || \
     export RADIANCE_INKLING2_DRAFT_SHORTLIST="${RADIANCE_INKLING2_DRAFT_SHORTLIST-4096}" \
       RADIANCE_INKLING2_ADAPTIVE_K="${RADIANCE_INKLING2_ADAPTIVE_K-3,5,7}"
-    # Prefill chunk 4096 (vLLM's spec-decode default is 2048): +14..16 % prefill pp/s at 8k-32k (PTM4 vs PT, 210 W).
-    # Cost: 0.8 GiB less KV (4640 -> 4216 blocks) and a larger KV need per max-length request (the sliding-window
-    # groups need window + chunk): max-model-len 202752 at 0.92 utilisation then fails to start (10.13 GiB needed,
-    # 8.23 available; the engine estimates 140416 as the limit). So the default applies only to an explicit
-    # --max-model-len <= 131072; RADIANCE_INKLING2_CHUNK=<N> sets N for any context, `0` / empty = vLLM's 2048;
-    # an explicit --max-num-batched-tokens always wins.
+    # Prefill chunk 4096 (vLLM's spec-decode default is 2048): the expert GEMM gets more rows per expert. MEASURED (210 W,
+    # production flags: 307200 context, 0.92 utilisation, fp8 KV, cold prompts, 3 runs): cold prefill -9..-11 % at 8k..150k
+    # (8k 2.14 -> 1.92 s, 64k 22.6 -> 20.4 s); the 4096-token expert kernel runs ~61 instead of ~47 TF/s.
+    # Cost: 13.14 -> 12.65 GiB of KV memory (the log's token count falls 470k -> 353k, 1.53x -> 1.15x of one 307200
+    # request: each sliding-window group needs window + chunk) and 0.6 GiB more transient activations. The engine starts
+    # at that context; chunk 8192 does not (11.56 GiB needed, 11.53 available, estimated limit 305280). An earlier
+    # start failure at 202752 / 0.92 (10.13 GiB needed, 8.23 available) was seen on an older stack. So the
+    # default applies to an explicit --max-model-len <= 307200; RADIANCE_INKLING2_CHUNK=<N> sets N for any context,
+    # `0` / empty = vLLM's 2048; an explicit --max-num-batched-tokens always wins.
     if [ "${RADIANCE_INKLING2_CHUNK+set}" = set ]; then _chunk="$RADIANCE_INKLING2_CHUNK"
-    elif [[ "$_ctx" =~ ^[0-9]+$ ]] && [ "$_ctx" -le 131072 ]; then _chunk=4096
+    elif [[ "$_ctx" =~ ^[0-9]+$ ]] && [ "$_ctx" -le 307200 ]; then _chunk=4096
     else _chunk=""; fi
     case " $* " in *" --max-num-batched-tokens"*) ;; *)
       { [ -z "$_chunk" ] || [ "$_chunk" = 0 ]; } || set -- "$@" --max-num-batched-tokens "$_chunk" ;; esac
@@ -133,6 +136,10 @@ case "${_target,,} ${_cfg,,} ${_parser,,}" in
     # 2+ stream step ran eager (MEASURED, with the tile-16..64 MoE fix: 2 streams 82 -> 130 tok/s/stream, 8 streams 313 -> 333
     # aggregate). 1-8 keep the one-request steps of the adaptive verify, 16..64 are 2..8 requests of 8 tokens (+0.4 GiB, KV -2 %).
     # RADIANCE_INKLING2_CUDAGRAPH_SIZES=<comma list> sets the sizes, `0` / empty = vLLM's own; any --compilation-config / -cc / -O wins.
+    # Breakable prefill graphs (VLLM_USE_BREAKABLE_CUDAGRAPH=1) stay opt-in: cold first request 4.2 s -> 72 ms, but c1 -6 % (1.15.3 A/B).
+    # MoE plan tile 64 (needs the passes kernel): 17..64-row steps (2-8 streams of spec-verify rows) run one CTA, one weight
+    # stream, per expert. MEASURED 1.15.3 candidate, 210 W, 2 starts: c4 +9 %, c8 +11 %, c1/MIA/prefill unchanged, greedy gate 4/4. `0` / empty = vLLM's tile 16.
+    export RADIANCE_INKLING2_HIP_MOE_TILE="${RADIANCE_INKLING2_HIP_MOE_TILE-64}"
     _cg="${RADIANCE_INKLING2_CUDAGRAPH_SIZES-1,2,3,4,5,6,7,8,16,24,32,40,48,56,64}"; _hascc=0
     for _a in "$@"; do case "$_a" in --compilation-config*|-cc|-cc=*|-O*) _hascc=1 ;; esac; done
     { [ -z "$_cg" ] || [ "$_cg" = 0 ] || [ "$_hascc" = 1 ]; } || set -- "$@" --compilation-config "{\"cudagraph_capture_sizes\":[$_cg]}" ;;

@@ -1,0 +1,175 @@
+[
+ {
+  "c": 1,
+  "reps": [
+   {
+    "agg_tok_s": 202.4,
+    "wall_s": 1.98,
+    "stream_tok_s": [
+     212.23
+    ],
+    "streams_ok": 1
+   },
+   {
+    "agg_tok_s": 159.2,
+    "wall_s": 2.51,
+    "stream_tok_s": [
+     164.94
+    ],
+    "streams_ok": 1
+   },
+   {
+    "agg_tok_s": 181.0,
+    "wall_s": 2.21,
+    "stream_tok_s": [
+     188.52
+    ],
+    "streams_ok": 1
+   }
+  ],
+  "agg_tok_s": 181.0,
+  "median_stream_tok_s": 188.52,
+  "agg_range": [
+   159.2,
+   202.4
+  ]
+ },
+ {
+  "c": 2,
+  "reps": [
+   {
+    "agg_tok_s": 227.8,
+    "wall_s": 3.51,
+    "stream_tok_s": [
+     147.42,
+     119.8
+    ],
+    "streams_ok": 2
+   },
+   {
+    "agg_tok_s": 219.1,
+    "wall_s": 3.65,
+    "stream_tok_s": [
+     141.49,
+     114.93
+    ],
+    "streams_ok": 2
+   },
+   {
+    "agg_tok_s": 216.2,
+    "wall_s": 3.7,
+    "stream_tok_s": [
+     156.38,
+     113.34
+    ],
+    "streams_ok": 2
+   }
+  ],
+  "agg_tok_s": 219.1,
+  "median_stream_tok_s": 130.645,
+  "agg_range": [
+   216.2,
+   227.8
+  ]
+ },
+ {
+  "c": 4,
+  "reps": [
+   {
+    "agg_tok_s": 276.4,
+    "wall_s": 5.79,
+    "stream_tok_s": [
+     72.28,
+     74.96,
+     85.97,
+     81.44
+    ],
+    "streams_ok": 4
+   },
+   {
+    "agg_tok_s": 272.4,
+    "wall_s": 5.87,
+    "stream_tok_s": [
+     97.31,
+     75.99,
+     71.04,
+     71.04
+    ],
+    "streams_ok": 4
+   },
+   {
+    "agg_tok_s": 310.7,
+    "wall_s": 5.15,
+    "stream_tok_s": [
+     84.63,
+     81.55,
+     97.43,
+     82.33
+    ],
+    "streams_ok": 4
+   }
+  ],
+  "agg_tok_s": 276.4,
+  "median_stream_tok_s": 81.495,
+  "agg_range": [
+   272.4,
+   310.7
+  ]
+ },
+ {
+  "c": 8,
+  "reps": [
+   {
+    "agg_tok_s": 343.2,
+    "wall_s": 9.32,
+    "stream_tok_s": [
+     51.51,
+     45.11,
+     53.51,
+     51.96,
+     47.71,
+     49.25,
+     57.88,
+     44.84
+    ],
+    "streams_ok": 8
+   },
+   {
+    "agg_tok_s": 355.7,
+    "wall_s": 9.0,
+    "stream_tok_s": [
+     63.59,
+     61.21,
+     59.28,
+     49.25,
+     46.49,
+     49.89,
+     50.26,
+     46.74
+    ],
+    "streams_ok": 8
+   },
+   {
+    "agg_tok_s": 373.3,
+    "wall_s": 8.57,
+    "stream_tok_s": [
+     57.85,
+     51.79,
+     59.25,
+     51.2,
+     51.55,
+     53.28,
+     51.2,
+     48.91
+    ],
+    "streams_ok": 8
+   }
+  ],
+  "agg_tok_s": 355.7,
+  "median_stream_tok_s": 51.355000000000004,
+  "agg_range": [
+   343.2,
+   373.3
+  ]
+ }
+]

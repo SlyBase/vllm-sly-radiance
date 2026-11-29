@@ -1,0 +1,62 @@
+{
+ "results": [
+  {
+   "depth": 8000,
+   "runs": [
+    {
+     "ttft_s": 2.299,
+     "prompt_tokens": 8128
+    },
+    {
+     "ttft_s": 2.29,
+     "prompt_tokens": 8132
+    },
+    {
+     "ttft_s": 2.284,
+     "prompt_tokens": 8123
+    }
+   ],
+   "ttft_s": 2.29,
+   "pp_tps": 3549.3
+  },
+  {
+   "depth": 64000,
+   "runs": [
+    {
+     "ttft_s": 23.199,
+     "prompt_tokens": 64107
+    },
+    {
+     "ttft_s": 23.219,
+     "prompt_tokens": 64112
+    },
+    {
+     "ttft_s": 23.209,
+     "prompt_tokens": 64107
+    }
+   ],
+   "ttft_s": 23.209,
+   "pp_tps": 2762.2
+  },
+  {
+   "depth": 150000,
+   "runs": [
+    {
+     "ttft_s": 71.521,
+     "prompt_tokens": 149937
+    },
+    {
+     "ttft_s": 71.514,
+     "prompt_tokens": 149944
+    },
+    {
+     "ttft_s": 71.522,
+     "prompt_tokens": 149941
+    }
+   ],
+   "ttft_s": 71.521,
+   "pp_tps": 2096.5
+  }
+ ],
+ "prefix_cache_hits_delta": 0.0
+}
