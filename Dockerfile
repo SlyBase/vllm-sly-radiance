@@ -685,7 +685,8 @@ COPY radiance_amdsmi.py radiance_amdsmi.pth \
      paroquant/radiance_paroquant.py paroquant/radiance_paroquant_mxfp4.py \
      sly/quant/radiance_quant_plugins.py sly/quant/radiance_quant_plugins.pth \
      sly/inkling2/radiance_inkling2_moe.py sly/inkling2/radiance_inkling2_kv.py \
-     sly/inkling2/radiance_inkling2_mxfp4dense.py sly/inkling2/radiance_inkling2_adaptive_k.py ${SP}/
+     sly/inkling2/radiance_inkling2_mxfp4dense.py sly/inkling2/radiance_inkling2_adaptive_k.py \
+     sly/inkling2/radiance_inkling2_experts4.py ${SP}/
 COPY sly/inkling2/radiance_inkling2_gemv_hip.py ${SP}/
 COPY sly/w4a16/radiance_w4a16_gemv_hip.py ${SP}/
 # launch folding of the DSpark draft (hooks: sly/patch_inkling2_gfx12.py)
@@ -841,7 +842,7 @@ RUN set -eu; cd /opt/patches; \
              sly/patch_attn_gate_view sly/patch_dflash_aux_residual patch_gdn_glue sly/patch_graph_knob_keys \
              sly/kv4/install_kv4 sly/kv4/patch_int4_pth_rocm sly/patch_inkling2_gfx12 sly/patch_inkling2_decode_attn sly/patch_inkling2_prefill_attn \
              sly/patch_inkling2_mxfp4dense sly/patch_inkling2_adaptive sly/patch_inkling2_dflash2 \
-             sly/patch_inkling2_loopcd sly/patch_inkling2_coda_fp4; do \
+             sly/patch_inkling2_loopcd sly/patch_inkling2_coda_fp4 sly/patch_inkling2_experts4; do \
       case " ${PATCH_SKIP} " in *" $p "*) echo "== SKIP $p =="; continue;; esac; \
       echo "== applying $p =="; \
       PYTHONPATH=/opt/patches python "$p.py"; \

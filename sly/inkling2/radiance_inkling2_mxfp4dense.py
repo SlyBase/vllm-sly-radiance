@@ -32,12 +32,30 @@ router would move expert routing. The loop message controllers run as a batched 
 4 streams (different weights per stream); they are ~4% of the dense bytes and stay bf16 for now
 (ponytail: a grouped MXFP4 launch for 4% of bytes is not worth a new kernel path).
 
+BCQ codes (format=bcq4, sly/inkling2/calib/gptq_bcq.py): the same <dir>/dense.safetensors holds, per weight,
+"<name>.packed" [N, K/2], "<name>.scale" = table id [K/32, N] and "<name>.row_exp" [N]; <dir>/bcq_tables.pt is the
+[256, 8] e4m3 table the W4A8 kernel indexes by that id (value = table[id][code & 7] * 2^(row_exp - 127)). Modes: w4a8
+uploads the table once (set_mag_table, process-global) and switches the kernel to its PSW readers (fragment order +
+PSW nibbles, set_at_psw(2); needs RADIANCE_MXFP4_WPERM=1) -- EVERY weight this process hands to that kernel is then
+repacked that way, the drafter's RTN weights too (their scale byte is the folded OCP row clamp(wref - e8m0, 0, 15),
+rows 0..15 of the table, which must be the kernel's OCP rows: checked at load); w4a16 dequantizes through the table;
+gemv (e2m1 hard-wired in the HIP GEMV) fails at load. The PSW readers need N % 16 == 0: other N are zero-padded and
+the output is cut back.
+
+Calibrated codes (opt-in, RADIANCE_INKLING2_MXFP4_DENSE_CODES=<dir>): <dir>/dense.safetensors holds GPTQ-chosen
+codes + scales (sly/inkling2/calib/gptq_mx4.py) in exactly the format quantize_mxfp4 writes, keyed by the
+weight's module path ("<name>.packed" / "<name>.scale"). A registered weight whose name is in the file takes
+those codes instead of RTN; every other weight (and the DSpark draft) stays RTN. A shape mismatch or a missing
+file fails at load. Calibration side: RADIANCE_INKLING2_HESSIAN=1 (a bf16 run, mutually exclusive with the
+quantization) accumulates x^T x of every weight/row slice the model passes to linear() -- see calib/.
+
 The quantizer matches the compressed-tensors mxfp4-pack-quantized grid the kernels read: packed
 [N, K/2] uint8 (low nibble = even k, bit3 = sign), weight_scale [K/32, N] uint8 E8M0 (2^(e-127)),
 per-row reference exponent wref [N] = max block exponent (the folded W4A8 kernel's epilogue scale).
 """
 import os
 import sys
+from pathlib import Path
 
 import torch
 
@@ -50,6 +68,10 @@ CLIP = os.environ.get("RADIANCE_INKLING2_MXFP4_DENSE_CLIP", "rtn")
 MIN_N = int(os.environ.get("RADIANCE_INKLING2_MXFP4_DENSE_MIN_N", "256"))
 DECODE_MAX_M = int(os.environ.get("RADIANCE_MXFP4_DECODE_MAX_M", "0"))
 MX_MAX_M = 16  # rows per gemv_mx4 launch (the kernel's range; a DSpark verify step is k + 1 <= 16)
+CODES = os.environ.get("RADIANCE_INKLING2_MXFP4_DENSE_CODES", "")  # dir with dense.safetensors (GPTQ codes)
+HESSIAN = os.environ.get("RADIANCE_INKLING2_HESSIAN", "0") == "1"  # calibration run: collect x^T x, stay bf16
+CODES_FORMAT = "mxfp4-e2m1-e8m0-g32-v1"
+BCQ_FORMAT = "bcq4"
 HEAD_MIN_N = int(os.environ.get("RADIANCE_INKLING2_MXFP4_DENSE_HEAD_MIN_N", str(1 << 17)))  # the 201024-row unembed
 CHUNK_ROWS = 8192  # bounds the fp32 transient (lm_head 201024 x 2304 fp32 = 1.85 GB at once)
 
@@ -66,6 +88,13 @@ _mx = None  # radiance_inkling2_mx4 (gemv mode), resolved once at load; False = 
 _scratch_ready = False
 _STATS = [0, 0]  # weights registered, bytes of their MXFP4 copies (the proof line printed at load)
 _SCRATCH_KEEP = []  # holds the decode scratch tensors alive for the process
+_codes_file = None  # open safetensors handle of CODES/dense.safetensors
+_BCQ = None  # [256, 8] float table of a bcq4 artifact (None: the artifact, if any, is plain MXFP4)
+_PSW = False  # w4a8 + bcq4: every weight is stored in the kernel's PSW layout
+_BCQ_KEEP = []  # host buffer of set_mag_table, alive for the process
+_NAMES: dict = {}  # HESSIAN: _key of a weight (or row slice) -> (name, first row, rows)
+_H: dict = {}  # HESSIAN: name -> {(first row, rows): [K, K] fp32 sum of x^T x}
+_TARGET = None  # HESSIAN: the model process_target saw (the in-process quantizer reads its weights)
 
 
 def _resolve_op():
@@ -192,6 +221,21 @@ def dequant_mxfp4(packed: torch.Tensor, scale_kn: torch.Tensor) -> torch.Tensor:
     return (val * sc).to(torch.bfloat16)
 
 
+def ocp_rows() -> torch.Tensor:
+    """[16, 8] rows 0..15 of the kernel's kMag: e2m1 magnitudes shifted down d binades as e4m3 (the .hip table rounds
+    ties down inside the e4m3 subnormal range, 2^-6). Same function as calib/gptq_bcq.ocp_rows; a test pins both."""
+    x = torch.tensor(_E2M1)[None] * torch.exp2(-torch.arange(16, dtype=torch.float32))[:, None]
+    return torch.where(x < 2.0 ** -6, torch.ceil(x * 512 - 0.5) / 512 + 0.0, x.to(torch.float8_e4m3fn).float())
+
+
+def dequant_bcq(packed: torch.Tensor, tid: torch.Tensor, rexp: torch.Tensor) -> torch.Tensor:
+    """bcq4 (packed [N, K/2], table id [K/32, N], row_exp [N]) -> bf16 [N, K] through the loaded table."""
+    n, kh = packed.shape
+    c = torch.stack([packed & 15, packed >> 4], -1).reshape(n, kh * 2).long()
+    mag = _BCQ.to(packed.device).flatten()[tid.T.long().repeat_interleave(32, 1) * 8 + (c & 7)]
+    return (torch.where(c >= 8, -mag, mag) * torch.exp2(rexp.float() - 127.0)[:, None]).to(torch.bfloat16)
+
+
 MX_TILE = 16   # weight rows per kernel tile (one wmma operand)
 MX_GROUP = 64  # K values per tile group = 2 scale blocks; the kernel reads whole groups
 # position p of a code dword's 8 nibbles holds the wmma operand slot _SLOT_OF_POS[p] (the decode chain of
@@ -220,6 +264,45 @@ def pack_mx4(packed: torch.Tensor, scale_kn: torch.Tensor):
     qt = byts.permute(0, 2, 4, 1, 3, 5, 6).reshape(nt, kg, 512)  # [t,g,h,c,b,j,4]
     st = sc.reshape(nt, MX_TILE, kg, 2).permute(0, 2, 1, 3).reshape(nt, kg, 32)
     return qt.contiguous(), st.contiguous()
+
+
+def psw_layout(packed: torch.Tensor) -> torch.Tensor:
+    """[N, K/2] checkpoint order -> the PSW-mode-2 bytes the kernel reads (N % 16 == 0): fragment order, then the
+    nibble shuffle. Same bytes as radiance_mxfp4.psw_pack_w(permute_w(..), 2); a test pins both."""
+    n, kh = packed.shape
+    w = packed.view(n // 16, 16, kh // 8, 2, 4).permute(0, 2, 3, 1, 4).reshape(-1, 4).to(torch.int32)
+    e = torch.stack([w & 15, w >> 4], -1).reshape(-1, 8)
+    lo, hi = e[:, 0:4], e[:, 4:8]
+    out = (lo & 7) | ((hi.roll(1, 1) >> 3) << 3) | ((hi & 7) << 4) | ((lo >> 3) << 7)
+    return out.to(torch.uint8).reshape(n, kh).contiguous()
+
+
+def _psw_entry(packed, scale, wref, bcq: bool) -> dict:
+    """Entry of the W4A8 PSW readers. bcq: scale byte = table id as is; OCP: the folded row clamp(wref - e8m0, 0, 15)
+    (psw_fold_ws). Rows are zero-padded to a multiple of 16 (code 0 = 0 whatever the scale), `n` = the real rows."""
+    n = packed.shape[0]
+    pad = -n % MX_TILE
+    if pad:
+        packed = torch.cat([packed, packed.new_zeros(pad, packed.shape[1])])
+        scale = torch.cat([scale, scale.new_zeros(scale.shape[0], pad)], 1)
+        wref = torch.cat([wref, wref.new_full((pad,), 127)])
+    if not bcq:
+        scale = (wref.int()[None, :] - scale.int()).clamp(0, 15).to(torch.uint8)
+    return {"packed": psw_layout(packed), "scale": scale.contiguous(), "wref": wref.contiguous(), "n": n, "dq": None}
+
+
+def _psw_entries(packed, scale, wref, bcq: bool, rows) -> tuple:
+    """Whole-weight entry + one per row slice: a tile-aligned slice is a view of the whole entry's tiles (a tile = 16
+    consecutive rows = one contiguous slab of the PSW bytes), any other slice is packed on its own."""
+    ent = _psw_entry(packed, scale, wref, bcq)
+    sub = []
+    for r0, n in rows:
+        if r0 % MX_TILE == 0 and n % MX_TILE == 0:
+            sub.append({"packed": ent["packed"][r0:r0 + n], "scale": ent["scale"][:, r0:r0 + n].contiguous(),
+                        "wref": ent["wref"][r0:r0 + n].clone(), "n": n, "dq": None})
+        else:
+            sub.append(_psw_entry(packed[r0:r0 + n], scale[:, r0:r0 + n], wref[r0:r0 + n], bcq))
+    return ent, sub
 
 
 def _finish(y, x, n, out, bias):
@@ -251,6 +334,87 @@ def _is_stub(w: torch.Tensor) -> bool:
     return w.ndim == 2 and w.stride(-1) == 0
 
 
+def save_codes(path, tensors: dict) -> None:
+    """Write {weight name: (packed [N, K/2] u8, scale [K/32, N] u8)} as <path>/dense.safetensors."""
+    from safetensors.torch import save_file
+    flat = {}
+    for name, (packed, scale) in tensors.items():
+        flat[f"{name}.packed"], flat[f"{name}.scale"] = packed.contiguous(), scale.contiguous()
+    Path(path).mkdir(parents=True, exist_ok=True)
+    save_file(flat, str(Path(path) / "dense.safetensors"), metadata={"format": CODES_FORMAT})
+
+
+def _open_codes():
+    """Open CODES/dense.safetensors once; a missing file or another format fails at load."""
+    global _codes_file
+    if _codes_file is None:
+        from safetensors import safe_open
+        f = Path(CODES) / "dense.safetensors"
+        if not f.is_file():
+            raise FileNotFoundError(f"RADIANCE_INKLING2_MXFP4_DENSE_CODES={CODES}: {f} does not exist")
+        _codes_file = safe_open(str(f), framework="pt")
+        fmt = (_codes_file.metadata() or {}).get("format")
+        if fmt not in (CODES_FORMAT, BCQ_FORMAT):
+            raise ValueError(f"{f}: format {fmt!r}, want {CODES_FORMAT!r} or {BCQ_FORMAT!r}")
+    return _codes_file
+
+
+def _setup_bcq() -> None:
+    """Once per process, at load: validate and upload the bcq4 table, switch the W4A8 kernel to its PSW readers."""
+    global _BCQ, _PSW
+    if _BCQ is not None or (_open_codes().metadata() or {}).get("format") != BCQ_FORMAT:
+        return
+    if MODE == "gemv":
+        raise ValueError(f"{CODES}: format {BCQ_FORMAT} needs RADIANCE_INKLING2_MXFP4_DENSE_MODE=w4a8 (or w4a16 for "
+                         "the weight-only arm): the HIP gemv reads e2m1 codes only")
+    f = Path(CODES) / "bcq_tables.pt"
+    if not f.is_file():
+        raise FileNotFoundError(f"{CODES}: format {BCQ_FORMAT} needs {f}")
+    t = torch.load(f, map_location="cpu").float()
+    if tuple(t.shape) != (256, 8) or not torch.equal(t.to(torch.float8_e4m3fn).float(), t):
+        raise ValueError(f"{f}: bcq_tables want [256, 8] e4m3-exact magnitudes, got {tuple(t.shape)}")
+    if not torch.equal(t[:16], ocp_rows()):
+        raise ValueError(f"{f}: bcq_tables rows 0..15 must be the kernel's OCP e2m1 rows (the drafter reads them)")
+    if MODE == "w4a8":
+        if os.environ.get("RADIANCE_MXFP4_WPERM", "0") != "1" or os.environ.get("RADIANCE_MXFP4_AT_PSW", "auto") == "0":
+            raise RuntimeError("bcq4 on the W4A8 kernel needs its PSW layout: RADIANCE_MXFP4_WPERM=1 and "
+                               "RADIANCE_MXFP4_AT_PSW unset/auto/2")
+        if _resolve_op() is None:
+            raise RuntimeError("bcq4 needs the W4A8 kernel (radiance_mxfp4_fp8), which is not importable")
+        _BCQ_KEEP.append(t.to(torch.float8_e4m3fn).view(torch.uint8).contiguous())  # alive across the call
+        _ext.set_mag_table(_BCQ_KEEP[-1].data_ptr())
+        _ext.set_at_psw(2)
+        _PSW = True
+    _BCQ = t
+
+
+def _codes_for(name, shape, device):
+    """(packed, scale, row_exp) of weight `name` from the artifact (row_exp: bcq4 only, else None); None if the
+    file does not hold it."""
+    f = _open_codes()
+    if f"{name}.packed" not in f.keys():
+        return None
+    packed, scale = f.get_tensor(f"{name}.packed").to(device), f.get_tensor(f"{name}.scale").to(device)
+    rexp = f.get_tensor(f"{name}.row_exp").to(device) if f"{name}.row_exp" in f.keys() else None
+    n, k = shape
+    if tuple(packed.shape) != (n, k // 2) or tuple(scale.shape) != (k // 32, n) or \
+            (rexp is not None and tuple(rexp.shape) != (n,)):
+        raise ValueError(f"{CODES}: {name} codes are {tuple(packed.shape)} / scale {tuple(scale.shape)}, "
+                         f"the weight is {n}x{k} (want {(n, k // 2)} / {(k // 32, n)})")
+    return packed, scale, rexp
+
+
+def _quantize(w: torch.Tensor, name):
+    """(packed, scale, wref, is_bcq) of `w`: the artifact's GPTQ codes if it holds `name`, else RTN/MSE."""
+    got = _codes_for(name, tuple(w.shape), w.device) if CODES and name else None
+    if got is None:
+        return (*quantize_mxfp4(w), False)
+    packed, scale, rexp = got
+    if rexp is not None:  # bcq4: scale = table id, row_exp is the kernel's wref
+        return packed, scale, rexp, True
+    return packed, scale, scale.max(dim=0).values.contiguous(), False  # wref = the largest block exponent of a row
+
+
 def _gemv_entry(packed: torch.Tensor, scale: torch.Tensor) -> dict:
     qt, st = pack_mx4(packed, scale)
     return {"qt": qt, "st": st}
@@ -271,21 +435,27 @@ def _rows(ent: dict, r0: int, n: int) -> dict:
             "dq": None if ent["dq"] is None else ent["dq"][r0:r0 + n]}
 
 
-def _entries(w: torch.Tensor, rows) -> tuple:
+def _entries(w: torch.Tensor, rows, name=None) -> tuple:
     """Quantize `w` -> (entry, [entry per row slice in `rows`]) in the layout MODE's kernel reads."""
-    packed, scale, wref = quantize_mxfp4(w)
+    packed, scale, wref, bcq = _quantize(w, name)
+    if _PSW:
+        return _psw_entries(packed, scale, wref, bcq, rows)
     if MODE == "gemv":  # tiles only: the [N, K/2] copy is not kept
         ent = _gemv_entry(packed, scale)
         return ent, [_tiles(ent, r0, n) if r0 % MX_TILE == 0 else _gemv_entry(packed[r0:r0 + n], scale[:, r0:r0 + n])
                      for r0, n in rows]
     # w4a16 (quality arm) runs the bf16 matmul on the dequantized codes: build it now, not on first call
     ent = {"packed": packed, "scale": scale, "wref": wref,
-           "dq": dequant_mxfp4(packed, scale) if MODE == "w4a16" else None}
+           "dq": (dequant_bcq(packed, scale, wref) if bcq else dequant_mxfp4(packed, scale)) if MODE == "w4a16" else None}
     return ent, [_rows(ent, r0, n) for r0, n in rows]
 
 
+def _nbytes(ent: dict) -> int:
+    return sum(t.numel() * t.element_size() for t in ent.values() if isinstance(t, torch.Tensor))
+
+
 @torch.no_grad()
-def register(p: torch.nn.Parameter, rows=(), free: bool = True) -> None:
+def register(p: torch.nn.Parameter, rows=(), free: bool = True, name=None) -> None:
     """Quantize the bf16 weight `p` now and route linear() calls on it (and on the row slices `rows`
     = [(first row, count)] the model takes of it) to the MXFP4 copy; free=True releases the bf16."""
     w = p.data
@@ -293,15 +463,15 @@ def register(p: torch.nn.Parameter, rows=(), free: bool = True) -> None:
         return
     assert all(_eligible(w[r0:r0 + n]) for r0, n in rows), "row slice not routable (N < MIN_N)"
     view = _stub(w) if free else w
-    ent, sub = _entries(w, rows)
+    ent, sub = _entries(w, rows, name)
     _CACHE[_key(view)] = ent
     _STATS[0] += 1
-    _STATS[1] += sum(t.numel() * t.element_size() for t in ent.values() if t is not None)
+    _STATS[1] += _nbytes(ent)
     for (r0, n), e in zip(rows, sub):
         _CACHE[_key(view[r0:r0 + n])] = e
         if (e["qt"] if e.get("qt") is not None else e["packed"]).data_ptr() != \
                 (ent["qt"] if ent.get("qt") is not None else ent["packed"]).data_ptr():  # the slice's own copy
-            _STATS[1] += sum(t.numel() * t.element_size() for t in e.values() if t is not None)
+            _STATS[1] += _nbytes(e)
     if free:
         p.data = view
 
@@ -314,6 +484,9 @@ def _ready(model, on: bool | None = None) -> bool:
         return False
     if MODE not in ("gemv", "w4a8", "w4a16"):
         raise ValueError(f"RADIANCE_INKLING2_MXFP4_DENSE_MODE must be gemv, w4a8 or w4a16, got {MODE!r}")
+    if CODES:
+        _open_codes()  # a wrong path fails here, not at the first request
+        _setup_bcq()
     if MODE == "gemv" and _resolve_mx() is None:  # no HIP GEMV in this image: the W4A8 kernel serves
         sys.stderr.write("[radiance.inkling2.mxfp4dense] MODE=gemv needs radiance_inkling2_mx4, using w4a8\n")
         MODE = "w4a8"
@@ -336,19 +509,81 @@ def _qkvr_rows(attn):
     return [(0, sum(attn.q_side_splits)), (q_side, kv), (q_side + kv, kv)]
 
 
+def target_weights(model):
+    """(name, bf16 parameter, row slices linear() takes of it, free) of every target weight that goes through
+    linear() / the head; the names are the artifact keys and the Hessian keys."""
+    for mname, m in model.named_modules():
+        if hasattr(m, "qkvr") and hasattr(m, "wo_ud"):
+            yield f"{mname}.qkvr.weight", m.qkvr.weight, _qkvr_rows(m), True
+            yield f"{mname}.wo_ud.weight", m.wo_ud.weight, (), True
+    # LoRA swaps in the stock LogitsProcessor, which reads the bf16 head itself: leave that one alone
+    if "_apply_head" in vars(type(model.logits_processor)):
+        yield "lm_head.weight", model.lm_head.weight, (), False
+
+
+def _name_for_hessians(model) -> None:
+    global _TARGET
+    _TARGET = model
+    for name, p, rows, _ in target_weights(model):
+        w = p.data
+        _NAMES[_key(w)] = (name, 0, w.shape[0])
+        for r0, n in rows:
+            _NAMES[_key(w[r0:r0 + n])] = (name, r0, n)
+
+
 def process_target(model) -> None:
     """Load-time hook of Inkling2ForConditionalGeneration: quantize + release every attention qkvr / wo_ud
     (the weights ops.linear.linear() gets), quantize the lm_head and KEEP it (see release_head)."""
+    if HESSIAN:
+        if ENABLED:
+            raise ValueError("RADIANCE_INKLING2_HESSIAN=1 collects from the bf16 model: "
+                             "RADIANCE_INKLING2_MXFP4_DENSE must be 0")
+        _name_for_hessians(model)
+        return
     if not _ready(model):
         return
-    for m in model.modules():
-        if hasattr(m, "qkvr") and hasattr(m, "wo_ud"):
-            register(m.qkvr.weight, _qkvr_rows(m))
-            register(m.wo_ud.weight)
-    # LoRA swaps in the stock LogitsProcessor, which reads the bf16 head itself: leave that one alone
-    if "_apply_head" in vars(type(model.logits_processor)):
-        register(model.lm_head.weight, free=False)
+    for name, p, rows, free in target_weights(model):
+        register(p, rows, free, name=name)
     _report("the target")
+
+
+@torch.no_grad()
+def _collect(x: torch.Tensor, weight: torch.Tensor) -> None:
+    ent = _NAMES.get(_key(weight))
+    if ent is None:
+        return
+    x2 = x.reshape(-1, x.shape[-1])
+    h = _H.setdefault(ent[0], {}).get(ent[1:])
+    if h is None:
+        h = _H[ent[0]][ent[1:]] = torch.zeros((x2.shape[1],) * 2, dtype=torch.float32, device=x.device)
+    for a in range(0, x2.shape[0], 4096):  # bounds the fp32 copy
+        xc = x2[a:a + 4096].float()
+        h.addmm_(xc.T, xc)
+
+
+def hessians() -> dict:
+    """{weight name: {(first row, rows): H [K, K] fp32}} collected so far (RADIANCE_INKLING2_HESSIAN=1)."""
+    return _H
+
+
+def target_model():
+    return _TARGET
+
+
+def save_hessians(path) -> None:
+    from safetensors.torch import save_file
+    save_file({f"{name}@{r0}:{n}": h.contiguous() for name, per in _H.items() for (r0, n), h in per.items()},
+              str(path))
+
+
+def load_hessians(path) -> dict:
+    from safetensors.torch import load_file
+    out: dict = {}
+    for key, h in load_file(str(path)).items():
+        name, span = key.rsplit("@", 1)
+        r0, n = map(int, span.split(":"))
+        out.setdefault(name, {})[(r0, n)] = h
+    return out
 
 
 # the DSpark draft's own projections, all passed whole to linear() (its lm_head is the target's)
@@ -489,6 +724,8 @@ def mxfp4_dense_linear(x: torch.Tensor, weight: torch.Tensor, out: torch.Tensor 
                        bias: torch.Tensor | None = None, dtype: torch.dtype | None = None):
     """x @ weight.T via the MXFP4 copy registered for `weight`; None = not ours (caller runs bf16).
     `dtype` (default bf16): result dtype, fp32 straight from the kernel's accumulator in gemv mode."""
+    if HESSIAN:  # calibration run: record x^T x, the bf16 path below still runs (ENABLED is off)
+        _collect(x, weight)
     if not (ENABLED or DFLASH_MXFP4) or weight.ndim != 2:
         return None
     n, k = weight.shape
@@ -513,6 +750,8 @@ def mxfp4_dense_linear(x: torch.Tensor, weight: torch.Tensor, out: torch.Tensor 
         y = torch.nn.functional.linear(x2, ent["dq"])
     else:
         y = _resolve_op()(x2, ent["packed"], ent["scale"], ent["wref"])
+        if ent.get("n", n) != y.shape[-1]:  # PSW entry padded to a multiple of 16 rows
+            y = y[..., :n]
     return _finish(y if dtype is None else y.to(dtype), x, n, out, bias)
 
 
