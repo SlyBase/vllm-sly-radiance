@@ -7,7 +7,7 @@ check_overlay || exit 1
 mkdir -p $D/calib $D/smoke
 cal() { # OUTDIR EXTRA_ARGS
   run docker run --rm --name ink-gptq-calib "${BASE[@]}" "${OVERLAY[@]}" -v /root/dspark-train/runs/ink/data:/data:ro \
-    -v $W:/w -v $D:/out --entrypoint python3 $IMG /w/calib/calibrate.py --model /model --data /data "$@"
+    -v $W:/w -v $D:/out --entrypoint python3 $IMG /w/calib/calibrate.py --model /model --data /data --util 0.85 "$@"
 }
 cal --out /out/smoke --tokens 20000 --clips rtn --max-minutes 5 > $D/smoke.log 2>&1; rc=$?
 echo "smoke rc=$rc"; tail -5 $D/smoke.log

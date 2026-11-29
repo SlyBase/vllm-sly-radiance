@@ -10,6 +10,26 @@ full benchmark tables in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions before 0.1.0 belong to the
 upstream repositories (StillDeadcode/vllm-radiance, ggz14/radiance-vllm-mxfp4).
 
+## [Unreleased]
+
+### Added
+- **Opt-in GPTQ-calibrated MXFP4 dense codes and 4-bit layer 20-23 experts for Inkling 2 Mini**
+  (`RADIANCE_INKLING2_MXFP4_DENSE_CODES=<dir>`, `RADIANCE_INKLING2_EXPERTS4=<dir>`, tools in
+  `sly/inkling2/calib/`, patch `sly/patch_inkling2_experts4.py`). Both knobs read an artifact built once offline,
+  so the default and the RTN path are unchanged. The dense codes come from GPTQ on the same E2M1 / E8M0 g32 grid
+  the RTN quantizer writes (Hessians collected from the bf16 model on a code / agent prompt mix); the four MXFP8
+  expert layers are re-encoded to the NVFP4 layout layers 0-19 use, so the existing HIP expert kernel serves them.
+  CPU tests only so far; KLD, acceptance and speed are measured on the GPU windows of 2026-11-24 and recorded in
+  `docs/INKLING2-MINI.md` before any default is discussed.
+- **Opt-in BCQ4 dense codes for Inkling 2 Mini (`format=bcq4` in the same `RADIANCE_INKLING2_MXFP4_DENSE_CODES` artifact).**
+  Block clustered quantization (LO-BCQ, arXiv 2502.05376): per 32-block one of 256 e4m3 magnitude tables, a power-of-two
+  row scale, same 4 bits + 1 byte per block as MXFP4. `sly/inkling2/calib/build_bcq.py` (CPU) builds it from the shipped
+  checkpoint + the calibration Hessians (`gptq_bcq.py`: table fit with the kernel's OCP rows 0..15 pinned, GPTQ on the BCQ
+  grid). The loader serves it in `w4a8` through the existing fp8-WMMA kernel's PSW readers (no new kernel; needs
+  `RADIANCE_MXFP4_WPERM=1`, uploads the table once with `set_mag_table`) and in `w4a16` through the table; `gemv` (e2m1
+  hard-wired) and a table whose rows 0..15 are not the OCP rows fail at load. The drafter's RTN weights keep reading rows
+  0..15. Off by default; CPU tests only so far, GPU numbers follow in `docs/INKLING2-MINI.md`.
+
 ## [1.15.2] - 2026-11-28
 
 ### Fixed
@@ -80,16 +100,6 @@ upstream repositories (StillDeadcode/vllm-radiance, ggz14/radiance-vllm-mxfp4).
 
 ### Measured, not adopted
 - Batch-keyed verify width (`num_speculative_tokens_per_batch_size`, upstream-native; k 7/4/3 at 1-2 / 3-4 / 5-8 streams): starts cleanly, c8 aggregate +12 % in one start, but the same-image control moves up to 10 % between starts (MIA prose 193 / 190 / 175 tok/s in three starts) and c1, where k is unchanged, read +28 %. Not distinguishable from start-to-start noise; the byte arithmetic (98 % of the experts are read at 64 verify rows, 87 % at 32) predicts about 0. Details in `docs/NOT-ADOPTED.md`.
-
-### Added
-- **Opt-in GPTQ-calibrated MXFP4 dense codes and 4-bit layer 20-23 experts for Inkling 2 Mini**
-  (`RADIANCE_INKLING2_MXFP4_DENSE_CODES=<dir>`, `RADIANCE_INKLING2_EXPERTS4=<dir>`, tools in
-  `sly/inkling2/calib/`, patch `sly/patch_inkling2_experts4.py`). Both knobs read an artifact built once offline,
-  so the default and the RTN path are unchanged. The dense codes come from GPTQ on the same E2M1 / E8M0 g32 grid
-  the RTN quantizer writes (Hessians collected from the bf16 model on a code / agent prompt mix); the four MXFP8
-  expert layers are re-encoded to the NVFP4 layout layers 0-19 use, so the existing HIP expert kernel serves them.
-  CPU tests only so far; KLD, acceptance and speed are measured on the GPU windows of 2026-11-24 and recorded in
-  `docs/INKLING2-MINI.md` before any default is discussed.
 
 ## [1.14.2] - 2026-11-28
 

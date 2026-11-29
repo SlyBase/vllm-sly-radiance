@@ -5,6 +5,6 @@
 N=$1; WHEN=$2; shift 2
 CHECK=""; for f in "$@"; do CHECK="$CHECK test -s $f || { echo SKIP missing $f; exit 0; };"; done
 LOG=/root/ink-gptq/gw-$N.log
-systemd-run --unit=ink-gptq-$N --on-calendar="$WHEN" --setenv=GW_OWNER=ink-gptq-$N \
+systemd-run --unit=ink-gptq-$N --on-calendar="$WHEN" --setenv=GW_OWNER=ink-gptq-$N --setenv=GPU_WINDOW_GUESTS=1 \
   --property=StandardOutput=append:$LOG --property=StandardError=append:$LOG \
   /bin/bash -c "$CHECK exec /usr/local/bin/gw run 2400 /root/ink-gptq/calib/run/w$N.sh"
