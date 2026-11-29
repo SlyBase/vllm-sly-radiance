@@ -15,64 +15,64 @@
    "max_tokens": 400,
    "runs": [
     {
-     "ttft_ms": 94.3,
-     "decode_ms": 2397.31,
+     "ttft_ms": 91.57,
+     "decode_ms": 2057.28,
      "completion_tokens": 400,
-     "reasoning_tokens": 67,
-     "decode_tps": 166.44,
+     "reasoning_tokens": 202,
+     "decode_tps": 193.95,
      "finish": "length"
     },
     {
-     "ttft_ms": 95.51,
-     "decode_ms": 2221.0,
+     "ttft_ms": 92.52,
+     "decode_ms": 2147.18,
      "completion_tokens": 400,
-     "reasoning_tokens": 102,
-     "decode_tps": 179.65,
+     "reasoning_tokens": 130,
+     "decode_tps": 185.82,
      "finish": "length"
     },
     {
-     "ttft_ms": 96.2,
-     "decode_ms": 2281.13,
+     "ttft_ms": 92.75,
+     "decode_ms": 2150.18,
      "completion_tokens": 400,
-     "reasoning_tokens": 74,
-     "decode_tps": 174.91,
+     "reasoning_tokens": 398,
+     "decode_tps": 185.57,
      "finish": "length"
     }
    ],
-   "median_decode_tps": 174.91,
-   "median_ttft_ms": 95.51
+   "median_decode_tps": 185.82,
+   "median_ttft_ms": 92.52
   },
   {
    "type": "code",
    "max_tokens": 400,
    "runs": [
     {
-     "ttft_ms": 128.84,
-     "decode_ms": 1540.7,
+     "ttft_ms": 166.57,
+     "decode_ms": 1509.11,
      "completion_tokens": 400,
-     "reasoning_tokens": 327,
-     "decode_tps": 258.97,
+     "reasoning_tokens": 322,
+     "decode_tps": 264.39,
      "finish": "length"
     },
     {
-     "ttft_ms": 117.83,
-     "decode_ms": 1513.25,
+     "ttft_ms": 114.69,
+     "decode_ms": 1543.04,
      "completion_tokens": 400,
-     "reasoning_tokens": 398,
-     "decode_tps": 263.67,
+     "reasoning_tokens": 121,
+     "decode_tps": 258.58,
      "finish": "length"
     },
     {
-     "ttft_ms": 116.98,
-     "decode_ms": 1623.65,
+     "ttft_ms": 114.83,
+     "decode_ms": 1573.98,
      "completion_tokens": 400,
-     "reasoning_tokens": 398,
-     "decode_tps": 245.74,
+     "reasoning_tokens": 305,
+     "decode_tps": 253.5,
      "finish": "length"
     }
    ],
-   "median_decode_tps": 258.97,
-   "median_ttft_ms": 117.83
+   "median_decode_tps": 258.58,
+   "median_ttft_ms": 114.83
   }
  ]
 }

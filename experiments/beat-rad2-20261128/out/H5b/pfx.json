@@ -1,0 +1,43 @@
+{
+ "results": [
+  {
+   "depth": 8000,
+   "runs": [
+    {
+     "ttft_s": 2.046,
+     "prompt_tokens": 8134
+    },
+    {
+     "ttft_s": 1.976,
+     "prompt_tokens": 8126
+    },
+    {
+     "ttft_s": 1.973,
+     "prompt_tokens": 8121
+    }
+   ],
+   "ttft_s": 1.976,
+   "pp_tps": 4112.3
+  },
+  {
+   "depth": 64000,
+   "runs": [
+    {
+     "ttft_s": 20.402,
+     "prompt_tokens": 64110
+    },
+    {
+     "ttft_s": 20.411,
+     "prompt_tokens": 64104
+    },
+    {
+     "ttft_s": 20.458,
+     "prompt_tokens": 64110
+    }
+   ],
+   "ttft_s": 20.411,
+   "pp_tps": 3141.0
+  }
+ ],
+ "prefix_cache_hits_delta": 0.0
+}

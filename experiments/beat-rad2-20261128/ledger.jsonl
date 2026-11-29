@@ -14,3 +14,12 @@
 {"arm":"Cg2","rc":0,"ts":"2026-11-28T21:57:59Z","note":"gsm660,ctxm,mia"}
 {"arm":"PROFD","rc":1,"ts":"2026-11-28T22:02:21Z","note":"prof decode"}
 {"arm":"PROFD","rc":1,"ts":"2026-11-28T22:13:38Z","note":"prof decode"}
+{"arm":"K","rc":0,"ts":"2026-11-28T23:00:41Z","note":"conc,mia,pfx:8000+64000,gg"}
+{"arm":"H5","rc":0,"ts":"2026-11-28T23:11:50Z","note":"conc,mia,pfx:8000+64000,gg"}
+{"arm":"K2","rc":0,"ts":"2026-11-28T23:18:21Z","note":"conc,mia,pfx:8000+64000,gg"}
+{"arm":"H5b","rc":0,"ts":"2026-11-28T23:24:42Z","note":"done"}
+{"arm":"T","rc":0,"ts":"2026-11-28T23:36:40Z","note":"conc,mia,pfx:8000+64000,gg"}
+{"arm":"K3","rc":0,"ts":"2026-11-28T23:42:42Z","note":"conc,mia,pfx:8000+64000,gg"}
+{"arm":"T2","rc":0,"ts":"2026-11-28T23:48:45Z","note":"conc,mia,pfx:8000+64000,gg"}
+{"arm":"QT","rc":0,"ts":"2026-11-29T00:28:11Z","note":"done"}
+{"arm":"QK","rc":0,"ts":"2026-11-29T00:41:05Z","note":"done"}
