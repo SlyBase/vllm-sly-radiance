@@ -35,6 +35,7 @@ def e4m3_bytes(t):
 def toy_tables(seed=0):
     g = torch.Generator().manual_seed(seed)
     learned = torch.sort(torch.rand(240, 8, generator=g) * 6, dim=1).values
+    learned[:, 0] = 0.0  # an exactly-zero weight must stay zero (the dead-column test)
     return gptq_bcq.make_tables(learned)
 
 
@@ -116,8 +117,8 @@ def test_dequant_matches_the_kernel_formula():
     assert torch.equal(got, want)
 
 
-def test_rtn_error_is_small_with_a_ladder_of_ocp_rows_alone():
-    """With only the 16 OCP rows (a learned half of zeros never wins) the format is MXFP4: relRMS stays near MXFP4's."""
+def test_rtn_error_stays_in_the_4_bit_range():
+    """Random learned tables on top of the OCP rows: a 4-bit grid, relRMS well under 12 %."""
     w, _, _ = toy_layer(n=32, k=256, seed=4)
     p, tid, rexp = gptq_bcq.rtn_bcq(w, toy_tables(4))
     dq = gptq_bcq.dequant_bcq(p, tid, rexp, toy_tables(4)).float()
