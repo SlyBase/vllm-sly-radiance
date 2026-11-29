@@ -48,8 +48,8 @@ def fake_hessians(tmp_path, weights):
 def test_dense_weights_use_the_models_names_and_the_loaders_qkvr_row_order(tmp_path):
     d, t = fake_ckpt(tmp_path)
     got = dict(build_bcq.dense_weights(d))
-    assert sorted(got) == sorted(f"model.layers.{i}.attn.{n}.weight" for i in (0, 1) for n in ("qkvr", "wo_ud")) \
-        + ["lm_head.weight"]
+    assert sorted(got) == sorted([f"model.layers.{i}.attn.{n}.weight" for i in (0, 1) for n in ("qkvr", "wo_ud")]
+                                 + ["lm_head.weight"])
     want = torch.cat([t[f"model.llm.layers.1.attn.{p}.weight"] for p in PARTS])
     assert torch.equal(got["model.layers.1.attn.qkvr.weight"], want)
     assert torch.equal(got["lm_head.weight"], t["model.llm.unembed.weight"])
