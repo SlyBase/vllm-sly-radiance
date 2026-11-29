@@ -1,0 +1,3 @@
+{"ctx": 7942, "cold_ttft_s": 2.2, "tok_s": 128.6, "steps_s": 44.7, "AL": 2.91}
+{"ctx": 63696, "cold_ttft_s": 20.6, "tok_s": 123.7, "steps_s": 40.5, "AL": 3.05}
+{"ctx": 149881, "cold_ttft_s": 48.6, "tok_s": 108.2, "steps_s": 35.1, "AL": 3.09}

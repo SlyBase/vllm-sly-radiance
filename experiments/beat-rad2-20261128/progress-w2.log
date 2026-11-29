@@ -1,0 +1,149 @@
+19:02:40 W1 START arms=[rad C H1 H3 PROF] deadline=1795919400 cap=210000000
+19:02:43 === ARM rad START (reference engine on 2413) left=26837s ===
+19:07:12 rad pfx rc=0
+rad pfx: {"depth": 2000, "runs": [{"ttft_s": 0.412, "prompt_tokens": 2114}, {"ttft_s": 0.405, "prompt_tokens": 2101}], "ttft_s": 0.408, "pp_tps": 5159.1}
+rad pfx: {"depth": 8000, "runs": [{"ttft_s": 1.449, "prompt_tokens": 8121}, {"ttft_s": 1.456, "prompt_tokens": 8136}], "ttft_s": 1.453, "pp_tps": 5596.2}
+rad pfx: {"depth": 32000, "runs": [{"ttft_s": 6.561, "prompt_tokens": 32086}, {"ttft_s": 6.581, "prompt_tokens": 32076}], "ttft_s": 6.571, "pp_tps": 4882.2}
+rad pfx: {"depth": 64000, "runs": [{"ttft_s": 15.371, "prompt_tokens": 64113}, {"ttft_s": 15.479, "prompt_tokens": 64111}], "ttft_s": 15.425, "pp_tps": 4156.4}
+rad pfx: {"depth": 150000, "runs": [{"ttft_s": 50.016, "prompt_tokens": 149943}, {"ttft_s": 50.349, "prompt_tokens": 149936}], "ttft_s": 50.182, "pp_tps": 2987.9}
+19:08:34 rad conc rc=0
+rad conc: {"c": 1, "agg_tok_s": 152.9, "median_stream_tok_s": 156.51, "agg_range": [137.1, 154.5]}
+rad conc: {"c": 2, "agg_tok_s": 195.2, "median_stream_tok_s": 105.67500000000001, "agg_range": [191.0, 213.1]}
+rad conc: {"c": 4, "agg_tok_s": 301.2, "median_stream_tok_s": 82.565, "agg_range": [297.4, 307.1]}
+rad conc: {"c": 8, "agg_tok_s": 441.8, "median_stream_tok_s": 58.235, "agg_range": [426.1, 442.0]}
+19:08:40 === ARM rad DONE ===
+19:08:40 === ARM C START img=ghcr.io/slybase/vllm-sly-radiance:1.15.2-rocm10.1 env=[] args=[] left=26480s ===
+19:11:16 C proof:   [2mdynamic drafting (RADIANCE_DYNAMIC_DRAFT):[0m|[radiance.draft] install failed (dynamic draft disabled): ModuleNotFoundError("No module named 'vllm.v1.spec_decode.llm_base_proposer'")|(APIServer pid=1) INFO 11-28 19:09:32 [startup.py:96] non-default args: {'model_tag': '/model', 'default_chat_template_kwargs': {'reasoning_effort': 'medium'}, 'enable_auto_tool_choice': True, 'tool_call_parser
+19:16:36 C pfx rc=0
+C pfx: {"depth": 2000, "runs": [{"ttft_s": 1.247, "prompt_tokens": 2098}, {"ttft_s": 1.16, "prompt_tokens": 2107}], "ttft_s": 1.204, "pp_tps": 1747.0}
+C pfx: {"depth": 8000, "runs": [{"ttft_s": 3.478, "prompt_tokens": 8126}, {"ttft_s": 2.163, "prompt_tokens": 8128}], "ttft_s": 2.821, "pp_tps": 2881.4}
+C pfx: {"depth": 32000, "runs": [{"ttft_s": 9.637, "prompt_tokens": 32072}, {"ttft_s": 9.656, "prompt_tokens": 32071}], "ttft_s": 9.646, "pp_tps": 3324.7}
+C pfx: {"depth": 64000, "runs": [{"ttft_s": 22.512, "prompt_tokens": 64106}, {"ttft_s": 22.6, "prompt_tokens": 64105}], "ttft_s": 22.556, "pp_tps": 2842.1}
+C pfx: {"depth": 150000, "runs": [{"ttft_s": 70.884, "prompt_tokens": 149952}, {"ttft_s": 70.718, "prompt_tokens": 149935}], "ttft_s": 70.801, "pp_tps": 2117.8}
+C pfx: prefix_cache_hits_delta 0.0
+19:18:02 C conc rc=0
+C conc: {"c": 1, "agg_tok_s": 199.9, "median_stream_tok_s": 209.23, "agg_range": [190.7, 259.3]}
+C conc: {"c": 2, "agg_tok_s": 230.7, "median_stream_tok_s": 127.38, "agg_range": [193.8, 237.0]}
+C conc: {"c": 4, "agg_tok_s": 284.7, "median_stream_tok_s": 77.92500000000001, "agg_range": [248.1, 292.8]}
+C conc: {"c": 8, "agg_tok_s": 353.8, "median_stream_tok_s": 51.349999999999994, "agg_range": [349.8, 367.1]}
+19:19:49 C ctx rc=0
+C ctx: {"ctx": 7942, "cold_ttft_s": 2.2, "tok_s": 128.8, "steps_s": 44.8, "AL": 2.91}
+C ctx: {"ctx": 63696, "cold_ttft_s": 20.5, "tok_s": 123.8, "steps_s": 40.6, "AL": 3.05}
+C ctx: {"ctx": 149881, "cold_ttft_s": 48.5, "tok_s": 108.4, "steps_s": 35.2, "AL": 3.09}
+19:19:55 === ARM C DONE ===
+19:19:55 === ARM H1 START img=ghcr.io/slybase/vllm-sly-radiance:1.15.2-rocm10.1 env=[RADIANCE_INKLING2_CHUNK=4096] args=[] left=25805s ===
+19:23:46 H1 first boot done (fresh compile), rebooting for stable KV
+19:23:46 H1-boot1 proof:   [2mdynamic drafting (RADIANCE_DYNAMIC_DRAFT):[0m|[radiance.draft] install failed (dynamic draft disabled): ModuleNotFoundError("No module named 'vllm.v1.spec_decode.llm_base_proposer'")|(APIServer pid=1) INFO 11-28 19:20:44 [startup.py:96] non-default args: {'model_tag': '/model', 'default_chat_template_kwargs': {'reasoning_effort': 'medium'}, 'enable_auto_tool_choice': True, 'tool_call_parser
+19:26:02 H1 proof:   [2mdynamic drafting (RADIANCE_DYNAMIC_DRAFT):[0m|[radiance.draft] install failed (dynamic draft disabled): ModuleNotFoundError("No module named 'vllm.v1.spec_decode.llm_base_proposer'")|(APIServer pid=1) INFO 11-28 19:24:36 [startup.py:96] non-default args: {'model_tag': '/model', 'default_chat_template_kwargs': {'reasoning_effort': 'medium'}, 'enable_auto_tool_choice': True, 'tool_call_parser
+19:31:11 H1 pfx rc=0
+H1 pfx: {"depth": 2000, "runs": [{"ttft_s": 1.831, "prompt_tokens": 2088}, {"ttft_s": 0.525, "prompt_tokens": 2094}], "ttft_s": 1.178, "pp_tps": 1775.0}
+H1 pfx: {"depth": 8000, "runs": [{"ttft_s": 1.905, "prompt_tokens": 8125}, {"ttft_s": 1.909, "prompt_tokens": 8124}], "ttft_s": 1.907, "pp_tps": 4260.4}
+H1 pfx: {"depth": 32000, "runs": [{"ttft_s": 8.583, "prompt_tokens": 32074}, {"ttft_s": 9.955, "prompt_tokens": 32086}], "ttft_s": 9.269, "pp_tps": 3461.0}
+H1 pfx: {"depth": 64000, "runs": [{"ttft_s": 20.02, "prompt_tokens": 64109}, {"ttft_s": 20.124, "prompt_tokens": 64106}], "ttft_s": 20.072, "pp_tps": 3193.9}
+H1 pfx: {"depth": 150000, "runs": [{"ttft_s": 64.501, "prompt_tokens": 149943}, {"ttft_s": 64.395, "prompt_tokens": 149945}], "ttft_s": 64.448, "pp_tps": 2326.6}
+H1 pfx: prefix_cache_hits_delta 0.0
+19:32:53 H1 conc rc=0
+H1 conc: {"c": 1, "agg_tok_s": 200.0, "median_stream_tok_s": 209.77, "agg_range": [190.8, 259.5]}
+H1 conc: {"c": 2, "agg_tok_s": 122.7, "median_stream_tok_s": 125.015, "agg_range": [114.0, 236.8]}
+H1 conc: {"c": 4, "agg_tok_s": 257.4, "median_stream_tok_s": 79.35499999999999, "agg_range": [254.1, 281.0]}
+H1 conc: {"c": 8, "agg_tok_s": 326.9, "median_stream_tok_s": 49.575, "agg_range": [290.2, 338.9]}
+19:34:38 H1 ctx rc=0
+H1 ctx: {"ctx": 7942, "cold_ttft_s": 3.3, "tok_s": 139.0, "steps_s": 45.1, "AL": 3.08}
+H1 ctx: {"ctx": 63696, "cold_ttft_s": 19.8, "tok_s": 135.4, "steps_s": 40.3, "AL": 3.36}
+H1 ctx: {"ctx": 149881, "cold_ttft_s": 44.7, "tok_s": 94.7, "steps_s": 34.8, "AL": 2.72}
+19:34:44 === ARM H1 DONE ===
+19:34:44 === ARM H3 START img=ghcr.io/slybase/vllm-sly-radiance:1.15.2-rocm10.1 env=[] args=[] left=24916s ===
+19:38:40 H3 proof:   [2mdynamic drafting (RADIANCE_DYNAMIC_DRAFT):[0m|[radiance.draft] install failed (dynamic draft disabled): ModuleNotFoundError("No module named 'vllm.v1.spec_decode.llm_base_proposer'")|(APIServer pid=1) INFO 11-28 19:35:33 [startup.py:96] non-default args: {'model_tag': '/model', 'default_chat_template_kwargs': {'reasoning_effort': 'medium'}, 'enable_auto_tool_choice': True, 'tool_call_parser
+19:40:23 H3 conc rc=0
+H3 conc: {"c": 1, "agg_tok_s": 207.4, "median_stream_tok_s": 220.21, "agg_range": [101.5, 227.0]}
+H3 conc: {"c": 2, "agg_tok_s": 123.8, "median_stream_tok_s": 133.55, "agg_range": [119.7, 218.6]}
+H3 conc: {"c": 4, "agg_tok_s": 262.1, "median_stream_tok_s": 79.46000000000001, "agg_range": [225.7, 289.5]}
+H3 conc: {"c": 8, "agg_tok_s": 364.2, "median_stream_tok_s": 54.425, "agg_range": [262.3, 407.7]}
+19:40:24 === ARM H3 DONE ===
+19:40:24 === ARM PROF START (rocprofv3, depth 64000) left=24576s ===
+19:43:53 PROF probe rc=0
+19:45:25 PROF analysis rc=0 tokens 64112, 2 warm windows, median wall 22403 ms (2862 tok/s)
+19:45:25 === ARM PROF DONE ===
+19:45:25 W1 ALL DONE
+{"service": "docker-vllm7.service", "health": 200, "kv_tokens": 470231, "restore_s": 0.0, "containers": ["vllm7-mxfp4"], "silences_end_in_s": 300, "silences_shortened": 2}
+19:47:56 RESTORE rc=0 prod health=200 cap=210000000
+19:49:49 W2 START arms=[C H1 H8 H13 C2 PROFD] deadline=1795919400 cap=210000000
+19:49:52 === ARM C START img=ghcr.io/slybase/vllm-sly-radiance:1.15.2-rocm10.1 env=[] args=[] left=24008s ===
+19:52:08 C proof:   [2mdynamic drafting (RADIANCE_DYNAMIC_DRAFT):[0m|[radiance.draft] install failed (dynamic draft disabled): ModuleNotFoundError("No module named 'vllm.v1.spec_decode.llm_base_proposer'")|(APIServer pid=1) INFO 11-28 19:50:42 [startup.py:96] non-default args: {'model_tag': '/model', 'default_chat_template_kwargs': {'reasoning_effort': 'medium'}, 'enable_auto_tool_choice': True, 'tool_call_parser
+19:59:11 C pfx rc=0
+C pfx: {"depth": 2000, "runs": [{"ttft_s": 1.281, "prompt_tokens": 2090}, {"ttft_s": 0.596, "prompt_tokens": 2106}, {"ttft_s": 0.593, "prompt_tokens": 2085}], "ttft_s": 0.596, "pp_tps": 3506.7}
+C pfx: {"depth": 8000, "runs": [{"ttft_s": 2.156, "prompt_tokens": 8122}, {"ttft_s": 2.143, "prompt_tokens": 8129}, {"ttft_s": 2.144, "prompt_tokens": 8138}], "ttft_s": 2.144, "pp_tps": 3791.5}
+C pfx: {"depth": 32000, "runs": [{"ttft_s": 9.569, "prompt_tokens": 32078}, {"ttft_s": 9.599, "prompt_tokens": 32079}, {"ttft_s": 9.645, "prompt_tokens": 32089}], "ttft_s": 9.599, "pp_tps": 3341.9}
+C pfx: {"depth": 64000, "runs": [{"ttft_s": 22.774, "prompt_tokens": 64103}, {"ttft_s": 22.526, "prompt_tokens": 64104}, {"ttft_s": 22.612, "prompt_tokens": 64110}], "ttft_s": 22.612, "pp_tps": 2835.0}
+C pfx: {"depth": 150000, "runs": [{"ttft_s": 70.593, "prompt_tokens": 149943}, {"ttft_s": 70.792, "prompt_tokens": 149954}, {"ttft_s": 70.933, "prompt_tokens": 149946}], "ttft_s": 70.792, "pp_tps": 2118.1}
+C pfx: prefix_cache_hits_delta 0.0
+20:00:57 C conc rc=0
+C conc: {"c": 1, "agg_tok_s": 181.0, "median_stream_tok_s": 188.52, "agg_range": [159.2, 202.4]}
+C conc: {"c": 2, "agg_tok_s": 219.1, "median_stream_tok_s": 130.645, "agg_range": [216.2, 227.8]}
+C conc: {"c": 4, "agg_tok_s": 276.4, "median_stream_tok_s": 81.495, "agg_range": [272.4, 310.7]}
+C conc: {"c": 8, "agg_tok_s": 355.7, "median_stream_tok_s": 51.355000000000004, "agg_range": [343.2, 373.3]}
+20:02:45 C ctx rc=0
+C ctx: {"ctx": 7942, "cold_ttft_s": 2.2, "tok_s": 128.6, "steps_s": 44.7, "AL": 2.91}
+C ctx: {"ctx": 63696, "cold_ttft_s": 20.6, "tok_s": 123.7, "steps_s": 40.5, "AL": 3.05}
+C ctx: {"ctx": 149881, "cold_ttft_s": 48.6, "tok_s": 108.2, "steps_s": 35.1, "AL": 3.09}
+20:02:57 C mia rc=0
+C mia: prose max_tokens=400: 193.39 tok/s, TTFT 94.13 ms (median of 3)
+C mia: code  max_tokens=400: 249.48 tok/s, TTFT 117.34 ms (median of 3)
+20:02:58 === ARM C DONE ===
+20:02:58 === ARM H1 START img=ghcr.io/slybase/vllm-sly-radiance:1.15.2-rocm10.1 env=[RADIANCE_INKLING2_CHUNK=4096] args=[] left=23222s ===
+20:05:23 H1 proof:   [2mdynamic drafting (RADIANCE_DYNAMIC_DRAFT):[0m|[radiance.draft] install failed (dynamic draft disabled): ModuleNotFoundError("No module named 'vllm.v1.spec_decode.llm_base_proposer'")|(APIServer pid=1) INFO 11-28 20:03:47 [startup.py:96] non-default args: {'model_tag': '/model', 'default_chat_template_kwargs': {'reasoning_effort': 'medium'}, 'enable_auto_tool_choice': True, 'tool_call_parser
+20:11:50 H1 pfx rc=0
+H1 pfx: {"depth": 2000, "runs": [{"ttft_s": 0.529, "prompt_tokens": 2106}, {"ttft_s": 0.542, "prompt_tokens": 2095}, {"ttft_s": 0.527, "prompt_tokens": 2097}], "ttft_s": 0.529, "pp_tps": 3964.1}
+H1 pfx: {"depth": 8000, "runs": [{"ttft_s": 3.32, "prompt_tokens": 8128}, {"ttft_s": 1.922, "prompt_tokens": 8123}, {"ttft_s": 1.923, "prompt_tokens": 8116}], "ttft_s": 1.923, "pp_tps": 4224.1}
+H1 pfx: {"depth": 32000, "runs": [{"ttft_s": 8.677, "prompt_tokens": 32065}, {"ttft_s": 8.711, "prompt_tokens": 32077}, {"ttft_s": 8.752, "prompt_tokens": 32091}], "ttft_s": 8.711, "pp_tps": 3682.4}
+H1 pfx: {"depth": 64000, "runs": [{"ttft_s": 20.277, "prompt_tokens": 64109}, {"ttft_s": 20.383, "prompt_tokens": 64104}, {"ttft_s": 20.449, "prompt_tokens": 64101}], "ttft_s": 20.383, "pp_tps": 3145.0}
+H1 pfx: {"depth": 150000, "runs": [{"ttft_s": 64.708, "prompt_tokens": 149947}, {"ttft_s": 64.849, "prompt_tokens": 149945}, {"ttft_s": 64.935, "prompt_tokens": 149945}], "ttft_s": 64.849, "pp_tps": 2312.2}
+H1 pfx: prefix_cache_hits_delta 0.0
+20:13:37 H1 conc rc=0
+H1 conc: {"c": 1, "agg_tok_s": 180.6, "median_stream_tok_s": 188.1, "agg_range": [158.9, 202.5]}
+H1 conc: {"c": 2, "agg_tok_s": 218.7, "median_stream_tok_s": 121.005, "agg_range": [204.9, 227.3]}
+H1 conc: {"c": 4, "agg_tok_s": 279.1, "median_stream_tok_s": 76.36500000000001, "agg_range": [266.9, 291.5]}
+H1 conc: {"c": 8, "agg_tok_s": 353.9, "median_stream_tok_s": 50.26, "agg_range": [343.3, 382.5]}
+20:15:18 H1 ctx rc=0
+H1 ctx: {"ctx": 7942, "cold_ttft_s": 2.0, "tok_s": 138.5, "steps_s": 44.9, "AL": 3.08}
+H1 ctx: {"ctx": 63696, "cold_ttft_s": 18.5, "tok_s": 134.7, "steps_s": 40.1, "AL": 3.36}
+H1 ctx: {"ctx": 149881, "cold_ttft_s": 44.7, "tok_s": 94.4, "steps_s": 34.7, "AL": 2.72}
+20:15:31 H1 mia rc=0
+H1 mia: prose max_tokens=400: 193.41 tok/s, TTFT 94.07 ms (median of 3)
+H1 mia: code  max_tokens=400: 249.66 tok/s, TTFT 116.99 ms (median of 3)
+20:15:32 === ARM H1 DONE ===
+20:15:32 === ARM H8 START img=ghcr.io/slybase/vllm-sly-radiance:1.15.2-rocm10.1 env=[RADIANCE_INKLING2_CHUNK=8192] args=[] left=22468s ===
+20:18:28 H8 container died during startup
+20:18:28 === ARM H13 START img=ghcr.io/slybase/vllm-sly-radiance:1.15.2-rocm10.1 env=[RADIANCE_INKLING2_CHUNK=4096] args=[] left=22292s ===
+20:22:34 H13 proof:   [2mdynamic drafting (RADIANCE_DYNAMIC_DRAFT):[0m|[radiance.draft] install failed (dynamic draft disabled): ModuleNotFoundError("No module named 'vllm.v1.spec_decode.llm_base_proposer'")|(APIServer pid=1) INFO 11-28 20:19:17 [startup.py:96] non-default args: {'model_tag': '/model', 'default_chat_template_kwargs': {'reasoning_effort': 'medium'}, 'enable_auto_tool_choice': True, 'tool_call_parser
+20:24:33 H13 conc rc=0
+H13 conc: {"c": 1, "agg_tok_s": 231.2, "median_stream_tok_s": 243.91, "agg_range": [195.0, 232.8]}
+H13 conc: {"c": 2, "agg_tok_s": 234.2, "median_stream_tok_s": 128.075, "agg_range": [218.0, 269.8]}
+H13 conc: {"c": 4, "agg_tok_s": 288.5, "median_stream_tok_s": 80.79499999999999, "agg_range": [264.1, 309.0]}
+H13 conc: {"c": 8, "agg_tok_s": 398.7, "median_stream_tok_s": 54.42, "agg_range": [362.3, 403.4]}
+20:24:46 H13 mia rc=0
+H13 mia: prose max_tokens=400: 185.4 tok/s, TTFT 93.23 ms (median of 3)
+H13 mia: code  max_tokens=400: 257.89 tok/s, TTFT 115.48 ms (median of 3)
+20:24:47 === ARM H13 DONE ===
+20:24:47 === ARM C2 START img=ghcr.io/slybase/vllm-sly-radiance:1.15.2-rocm10.1 env=[] args=[] left=21913s ===
+20:27:49 C2 proof:   [2mdynamic drafting (RADIANCE_DYNAMIC_DRAFT):[0m|[radiance.draft] install failed (dynamic draft disabled): ModuleNotFoundError("No module named 'vllm.v1.spec_decode.llm_base_proposer'")|(APIServer pid=1) INFO 11-28 20:25:53 [startup.py:96] non-default args: {'model_tag': '/model', 'default_chat_template_kwargs': {'reasoning_effort': 'medium'}, 'enable_auto_tool_choice': True, 'tool_call_parser
+20:29:27 C2 pfx rc=0
+C2 pfx: {"depth": 8000, "runs": [{"ttft_s": 2.15, "prompt_tokens": 8126}, {"ttft_s": 2.152, "prompt_tokens": 8122}, {"ttft_s": 2.153, "prompt_tokens": 8122}], "ttft_s": 2.152, "pp_tps": 3774.2}
+C2 pfx: {"depth": 64000, "runs": [{"ttft_s": 22.384, "prompt_tokens": 64112}, {"ttft_s": 22.529, "prompt_tokens": 64127}, {"ttft_s": 22.617, "prompt_tokens": 64105}], "ttft_s": 22.529, "pp_tps": 2845.8}
+C2 pfx: prefix_cache_hits_delta 0.0
+20:31:11 C2 conc rc=0
+C2 conc: {"c": 1, "agg_tok_s": 198.7, "median_stream_tok_s": 207.91, "agg_range": [189.5, 216.3]}
+C2 conc: {"c": 2, "agg_tok_s": 240.0, "median_stream_tok_s": 130.93, "agg_range": [239.3, 250.8]}
+C2 conc: {"c": 4, "agg_tok_s": 289.1, "median_stream_tok_s": 76.77000000000001, "agg_range": [280.7, 291.8]}
+C2 conc: {"c": 8, "agg_tok_s": 364.0, "median_stream_tok_s": 51.4, "agg_range": [354.9, 373.9]}
+20:31:24 C2 mia rc=0
+C2 mia: prose max_tokens=400: 189.74 tok/s, TTFT 93.5 ms (median of 3)
+C2 mia: code  max_tokens=400: 230.85 tok/s, TTFT 116.48 ms (median of 3)
+20:31:30 === ARM C2 DONE ===
+20:31:30 === ARM PROFD START (rocprofv3, depth decode) left=21510s ===
+20:34:13 PROFD probe rc=1
+20:35:44 PROFD analysis rc=1 Traceback (most recent call last):|  File "/root/beat-rad2-20261128/decphases.py", line 9, in <module>|    meta = json.load(open(sys.argv[2]))|
+20:35:44 === ARM PROFD DONE ===
+20:35:44 W2 ALL DONE
+{"service": "docker-vllm7.service", "health": 200, "kv_tokens": 470231, "restore_s": 0.0, "containers": ["vllm7-mxfp4"], "silences_end_in_s": 300, "silences_shortened": 2}
+20:38:15 RESTORE rc=0 prod health=200 cap=210000000

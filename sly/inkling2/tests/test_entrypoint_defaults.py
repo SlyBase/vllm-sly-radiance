@@ -10,6 +10,8 @@ from pathlib import Path
 
 import pytest
 
+BG = "VLLM_USE_BREAKABLE_CUDAGRAPH"
+TILE = "RADIANCE_INKLING2_HIP_MOE_TILE"
 ENTRY = Path(__file__).resolve().parents[3] / "radiance_entrypoint.sh"
 KNOBS = {
     "RADIANCE_INKLING2_DRAFT_SHORTLIST": "4096",
@@ -25,7 +27,7 @@ def serve(tmp_path):
     fake.chmod(0o755)
 
     def run(args, **env):
-        base = {k: v for k, v in os.environ.items() if not k.startswith("RADIANCE_")}
+        base = {k: v for k, v in os.environ.items() if not k.startswith(("RADIANCE_", BG))}
         base["PATH"] = f"{fake.parent}:{base['PATH']}"
         base.update(env)
         out = subprocess.run(["bash", str(ENTRY), *args], capture_output=True, text=True, env=base, check=True)
@@ -210,18 +212,18 @@ CHUNK = "--max-num-batched-tokens"
 CTX = ["--max-model-len", "32768"]
 
 
-def test_inkling_gets_the_4096_prefill_chunk_up_to_131072_context(serve):
-    # MEASURED (PTM4 vs PT, 210 W): +16/+14/+15 % pp/s at 8k/16k/32k. Cost: 0.8 GiB less KV (4640 -> 4216 blocks) and a
-    # larger KV need per request: at max-model-len 202752 and 0.92 utilisation the engine refuses to start (10.13 GiB
-    # needed, 8.23 available; chunk 2048 starts). Estimated limit with chunk 4096: 140416 tokens.
-    for ctx in ("32768", "131072"):
+def test_inkling_gets_the_4096_prefill_chunk_up_to_307200_context(serve):
+    # MEASURED (1.15.2 image, 210 W, production flags 307200 / 0.92 / fp8 KV): chunk 4096 starts (12.65 GiB KV against
+    # 13.14 GiB with 2048, 353k tokens, 1.15x) and cuts cold prefill 9-11 % at 8k..150k. Chunk 8192 does not start
+    # there (11.56 GiB needed, 11.53 available, estimated limit 305280), so the default stops at 4096.
+    for ctx in ("32768", "131072", "202752", "262144", "307200"):
         args = serve(MODEL + ["--max-model-len", ctx])["_ARGS"]
         assert args[args.index(CHUNK) + 1] == "4096" and args.count(CHUNK) == 1
 
 
-def test_chunk_default_skips_long_or_unknown_context(serve):
-    assert CHUNK not in serve(MODEL + ["--max-model-len", "202752"])["_ARGS"]
-    assert CHUNK not in serve(MODEL + ["--max-model-len=262144"])["_ARGS"]
+def test_chunk_default_skips_longer_or_unknown_context(serve):
+    assert CHUNK not in serve(MODEL + ["--max-model-len", "307201"])["_ARGS"]
+    assert CHUNK not in serve(MODEL + ["--max-model-len=524288"])["_ARGS"]
     assert CHUNK not in serve(MODEL)["_ARGS"]  # no --max-model-len: the model's own (long) default
 
 
@@ -243,7 +245,7 @@ def test_chunk_env_off_leaves_the_vllm_default(serve, val):
 
 
 def test_chunk_env_sets_the_size_whatever_the_context(serve):
-    for extra in (CTX, ["--max-model-len", "202752"], []):
+    for extra in (CTX, ["--max-model-len", "524288"], []):
         args = serve(MODEL + extra, RADIANCE_INKLING2_CHUNK="8192")["_ARGS"]
         assert args[args.index(CHUNK) + 1] == "8192"
 
@@ -282,3 +284,27 @@ def test_cudagraph_env_sets_or_switches_off(serve):
 
 def test_other_models_get_no_graph_sizes(serve):
     assert CG not in serve(["--model", "amd/Qwen3.8-27B-Quark-AWQ-MXFP4"])["_ARGS"]
+
+
+def test_inkling_keeps_breakable_prefill_graphs_off_by_default(serve):
+    # MEASURED (1.15.3 candidate, 210 W, 2 starts): graphs cost c1 -6 % for a one-time cold-start win; the tile alone does not.
+    assert BG not in serve(MODEL)
+
+
+def test_breakable_graph_env_is_passed_through(serve):
+    assert serve(MODEL, **{BG: "1"})[BG] == "1"
+
+
+def test_inkling_gets_the_64_row_moe_plan_tile(serve):
+    # MEASURED (T64, 1.15.3 candidate, 2 starts): c4 +9 %, c8 +11 %, c1/MIA/prefill unchanged, greedy gate 4/4.
+    assert serve(MODEL)[TILE] == "64"
+
+
+def test_moe_tile_env_wins_even_when_zero_or_empty(serve):
+    assert serve(MODEL, **{TILE: "0"})[TILE] == "0"
+    assert serve(MODEL, **{TILE: ""})[TILE] == ""
+
+
+def test_other_models_get_no_tile_default(serve):
+    env = serve(["--model", "amd/Qwen3.8-27B-Quark-AWQ-MXFP4"])
+    assert TILE not in env

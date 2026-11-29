@@ -1,0 +1,25 @@
+{"arm":"rad","rc":0,"ts":"2026-11-28T19:08:40Z","note":"pfx,conc"}
+{"arm":"C","rc":0,"ts":"2026-11-28T19:19:55Z","note":"pfx,conc,ctx"}
+{"arm":"H1","rc":0,"ts":"2026-11-28T19:34:44Z","note":"pfx,conc,ctx"}
+{"arm":"H3","rc":0,"ts":"2026-11-28T19:40:24Z","note":"conc"}
+{"arm":"PROF","rc":0,"ts":"2026-11-28T19:45:25Z","note":"prof 64000"}
+{"arm":"C","rc":0,"ts":"2026-11-28T20:02:58Z","note":"pfx,conc,ctx,mia"}
+{"arm":"H1","rc":0,"ts":"2026-11-28T20:15:32Z","note":"pfx,conc,ctx,mia"}
+{"arm":"H8","rc":1,"ts":"2026-11-28T20:18:28Z","note":"boot-failed"}
+{"arm":"H13","rc":0,"ts":"2026-11-28T20:24:47Z","note":"conc,mia"}
+{"arm":"C2","rc":0,"ts":"2026-11-28T20:31:30Z","note":"pfx:8000+64000,conc,mia"}
+{"arm":"PROFD","rc":0,"ts":"2026-11-28T20:35:44Z","note":"prof decode"}
+{"arm":"Cg1","rc":0,"ts":"2026-11-28T21:09:41Z","note":"gsm660,lc64,lc150,ctxm,pfx:8000+64000+150000,mia"}
+{"arm":"K","rc":0,"ts":"2026-11-28T21:39:27Z","note":"gsm660,lc64,lc150,ctxm,pfx:8000+64000+150000,mia"}
+{"arm":"Cg2","rc":0,"ts":"2026-11-28T21:57:59Z","note":"gsm660,ctxm,mia"}
+{"arm":"PROFD","rc":1,"ts":"2026-11-28T22:02:21Z","note":"prof decode"}
+{"arm":"PROFD","rc":1,"ts":"2026-11-28T22:13:38Z","note":"prof decode"}
+{"arm":"K","rc":0,"ts":"2026-11-28T23:00:41Z","note":"conc,mia,pfx:8000+64000,gg"}
+{"arm":"H5","rc":0,"ts":"2026-11-28T23:11:50Z","note":"conc,mia,pfx:8000+64000,gg"}
+{"arm":"K2","rc":0,"ts":"2026-11-28T23:18:21Z","note":"conc,mia,pfx:8000+64000,gg"}
+{"arm":"H5b","rc":0,"ts":"2026-11-28T23:24:42Z","note":"done"}
+{"arm":"T","rc":0,"ts":"2026-11-28T23:36:40Z","note":"conc,mia,pfx:8000+64000,gg"}
+{"arm":"K3","rc":0,"ts":"2026-11-28T23:42:42Z","note":"conc,mia,pfx:8000+64000,gg"}
+{"arm":"T2","rc":0,"ts":"2026-11-28T23:48:45Z","note":"conc,mia,pfx:8000+64000,gg"}
+{"arm":"QT","rc":0,"ts":"2026-11-29T00:28:11Z","note":"done"}
+{"arm":"QK","rc":0,"ts":"2026-11-29T00:41:05Z","note":"done"}

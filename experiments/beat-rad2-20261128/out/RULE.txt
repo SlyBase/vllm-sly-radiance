@@ -1,0 +1,6 @@
+c4: H5 mean 315.0 (starts 312.6/317.3) vs K band 299.0-303.5
+c8: H5 mean 392.7 (starts 381.9/403.5) vs K band 354.7-357.1
+c1: H5 217.7 K 231.4
+mia prose: H5 184.4 K 185.3
+mia code: H5 252.0 K 258.0
+RULE FAIL
