@@ -26,7 +26,7 @@ def _stub_layer():
     prefix-cache decline, without touching any vLLM or libr4d symbol."""
     conv_w = torch.zeros(1, dtype=torch.bfloat16)
     conv_state = torch.zeros(1, 1, 128, dtype=torch.bfloat16)
-    ssm_state = torch.zeros(1, 1, 128, 128, dtype=torch.bfloat16)  # [V, H, head_k, head_v]
+    ssm_state = torch.zeros(1, 1, 128, 128, dtype=torch.float32)  # [V, H, head_k, head_v], fp32
     return types.SimpleNamespace(
         head_k_dim=128,               # HEAD_K when r4d is not loaded
         head_v_dim=128,               # HEAD_V when r4d is not loaded
