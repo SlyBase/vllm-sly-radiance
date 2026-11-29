@@ -180,6 +180,7 @@ def test_w4a8_bcq_weight_whole_and_row_slices_match_the_kernel_formula(tmp_path)
 def test_w4a8_tile_aligned_slice_is_a_view_of_the_whole_entry(tmp_path):
     make_artifact(tmp_path, {"layers.0.qkvr.weight": (216, K)})
     m = serving(tmp_path)
+    m._ready(FakeTarget())
     p = torch.nn.Parameter(torch.randn(216, K, dtype=torch.bfloat16), requires_grad=False)
     ent, sub = m._entries(p.data, [(16, 32)], "layers.0.qkvr.weight")
     assert sub[0]["packed"].data_ptr() == ent["packed"].data_ptr() + 16 * (K // 2)
