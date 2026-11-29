@@ -6,6 +6,11 @@ Without this, ``radiance_gdn``'s R4D chunked-prefill kernels run on a checkpoint
 step and never write the checkpoint buffers, so a later prefix-cache hit samples
 garbage logits (the agent/tool collapse reported in issue #282).
 
+In lazy mode with a spec group the step is NOT declinable: the 2-column lazy
+window has no state slots for the FLA checkpoint writer, so it must raise with
+a message pointing at the workarounds. A checkpoint step without a spec group
+declines normally.
+
 Run:  python3 sly/tests/test_prefix_cache_checkpoint_cpu.py
 """
 import os
@@ -116,26 +121,49 @@ def test_plan_declines_checkpoint_step(monkeypatch):
     assert calls == ["prefix-cache checkpoint step: upstream path exports the state"], calls
 
 
-def test_plan_declines_checkpoint_step_with_spec_drafter(monkeypatch):
-    # Lazy + prefix caching + drafter: the decline must not raise like a plain
-    # spec decline would (``no()`` raises in lazy mode for spec steps).
+def test_lazy_checkpoint_step_without_spec_declines(monkeypatch):
+    # Lazy + prefix caching, no spec group: decline to the stock path.
     layer = _stub_layer()
-    md = _fake_md(
-        checkpoint=object(),
-        num_actual_tokens=8,
-        num_prefills=0,
-        num_decodes=1,
-        num_spec_decodes=1,  # drafter is on
-        spec_sequence_masks=torch.zeros(1, dtype=torch.bool),
-        radiance_stash_indices=torch.zeros(1, dtype=torch.int32),
-    )
+    md = _fake_md(checkpoint=object(), num_actual_tokens=8, num_prefills=1)
     monkeypatch.setattr(radiance_gdn, "LAZY", True)
     try:
         plan, calls = _run(layer, md, monkeypatch)
     finally:
         monkeypatch.setattr(radiance_gdn, "LAZY", False)
     assert plan is None, plan
-    assert calls == [], calls  # declined through the lazy-safe path, no fallback log
+    assert calls == ["prefix-cache checkpoint step: upstream path exports the state"], calls
+
+
+def test_lazy_spec_checkpoint_step_raises_with_workaround(monkeypatch):
+    # Lazy + prefix caching + drafter: the 2-column lazy window has no state slots
+    # for FLA to write checkpoints into and no GPU has ever run that combination,
+    # so the step must raise with a message pointing at the workarounds -- never
+    # silently decline (the stock FLA prefill would run in a window it cannot
+    # export from). The raise must happen before any cache mutation.
+    layer = _stub_layer()
+    layer.kv_cache[1] = torch.full((1, 1, 128, 128), 1.0, dtype=torch.float32)
+    md = _fake_md(
+        checkpoint=object(),
+        num_actual_tokens=8,
+        num_prefills=1,
+        num_decodes=0,
+        num_spec_decodes=1,  # drafter is on
+        spec_sequence_masks=torch.zeros(1, dtype=torch.bool),
+        radiance_stash_indices=torch.zeros(1, dtype=torch.int32),
+    )
+    monkeypatch.setattr(radiance_gdn, "LAZY", True)
+    try:
+        try:
+            _run(layer, md, monkeypatch)
+        except RuntimeError as e:
+            assert "--no-enable-prefix-caching" in str(e), e
+            assert "RADIANCE_GDN_LAZY=0" in str(e), e
+        else:
+            raise AssertionError("checkpoint step with a spec group must raise in lazy mode")
+    finally:
+        monkeypatch.setattr(radiance_gdn, "LAZY", False)
+    # no state mutation may happen before the raise (no stash invalidation)
+    assert torch.all(layer.kv_cache[1] == 1.0), "lazy+spec checkpoint raise must not mutate the state"
 
 
 if __name__ == "__main__":
