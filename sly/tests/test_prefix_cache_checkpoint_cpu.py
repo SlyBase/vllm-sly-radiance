@@ -117,11 +117,11 @@ def test_plan_declines_checkpoint_step_with_spec_drafter(monkeypatch):
         spec_sequence_masks=torch.zeros(1, dtype=torch.bool),
         radiance_stash_indices=torch.zeros(1, dtype=torch.int32),
     )
-    monkeypatch.setenv("RADIANCE_GDN_LAZY", "1")
+    monkeypatch.setattr(radiance_gdn, "LAZY", True)
     try:
         plan, calls = _run(layer, md, monkeypatch)
     finally:
-        monkeypatch.delenv("RADIANCE_GDN_LAZY", raising=False)
+        monkeypatch.setattr(radiance_gdn, "LAZY", False)
     assert plan is None, plan
     assert calls == [], calls  # declined through the lazy-safe path, no fallback log
 
