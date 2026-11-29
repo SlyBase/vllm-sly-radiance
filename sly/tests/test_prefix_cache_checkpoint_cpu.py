@@ -78,7 +78,8 @@ def _patch_plan(layer, md, monkeypatch):
     calls = []
     patches.set(radiance_gdn, "_fb", lambda why: calls.append(why))
     try:
-        return layer._plan(
+        return radiance_gdn._plan(
+            layer,
             torch.zeros(1, dtype=torch.bfloat16),  # mixed_qkv
             torch.zeros(1, dtype=torch.bfloat16),  # b
             torch.zeros(1, dtype=torch.bfloat16),  # a
