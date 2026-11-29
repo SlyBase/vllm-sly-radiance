@@ -114,6 +114,7 @@ def test_plan_declines_checkpoint_step_with_spec_drafter(monkeypatch):
         num_actual_tokens=8,
         num_prefills=0,
         num_decodes=1,
+        num_spec_decodes=1,  # drafter is on
         spec_sequence_masks=torch.zeros(1, dtype=torch.bool),
         radiance_stash_indices=torch.zeros(1, dtype=torch.int32),
     )
