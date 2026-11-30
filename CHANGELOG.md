@@ -10,7 +10,7 @@ full benchmark tables in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions before 0.1.0 belong to the
 upstream repositories (StillDeadcode/vllm-radiance, ggz14/radiance-vllm-mxfp4).
 
-## [Unreleased]
+## [1.15.4] - 2026-11-30
 
 ### Fixed
 - **Inkling-2 tool-call grammar (issue #285):** when `tools` are present and no client `response_format` is set, `InklingParser.adjust_request` now constrains the tool-call envelope with a `StructuralTag(format=JSONSchemaFormat({type: object, properties: {name: string, args: object}, required: [name, args], additionalProperties: false}))` grammar on `request.structured_outputs` and returns early — the decoder can no longer emit an unescaped double quote inside a tool-call string value (e.g. a raw `"` in the `query` argument, which vLLM's tool-call parser cannot parse). The existing structured-outputs branch is untouched (inert for `response_format` clients); inert without `tools`. `sly/patch_inkling2_tool_grammar.py`, no GPU required.
