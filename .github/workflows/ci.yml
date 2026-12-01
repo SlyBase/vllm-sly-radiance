@@ -276,8 +276,8 @@ jobs:
         env:
           INKLING_VLLM_SRC: ${{ runner.temp }}/vllm/vllm
         run: |
-          python3 -m pip install --quiet numpy pytest regex triton torch --index-url https://download.pytorch.org/whl/cpu \
-            --extra-index-url https://pypi.org/simple
+          python3 -m pip install --quiet numpy pytest regex triton torch "xgrammar==$(sed -n 's/^xgrammar==//p' constraints.txt)" \
+            --index-url https://download.pytorch.org/whl/cpu --extra-index-url https://pypi.org/simple
           python3 -m pytest sly/inkling2/tests -q -p no:cacheprovider
 
   reanchor-brief:
