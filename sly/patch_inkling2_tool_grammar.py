@@ -8,7 +8,8 @@ parser cannot parse).
 
 The grammar is a `TokenTriggeredTagsFormat`: everything stays free (thinking blocks, the text
 block, the stop token) until the model emits `<|content_invoke_tool_json|>`; from there to
-`<|end_message|>` the payload must match `{"name": string, "args": object}`. 1.15.4 put the JSON
+`<|end_message|>` the payload must be a JSON object with a string `name` and an object `args` (any key order, extra keys
+allowed: the grammar only has to make a string value well-formed). 1.15.4 put the JSON
 schema on the whole turn instead, which allowed nothing but a bare JSON object: no reasoning, no
 text answer, and every tool call came back as plain text in `content`.
 
@@ -89,8 +90,9 @@ NEW_BLOCK = OLD_ANCHOR + (
     "                                            \"args\": {\"type\": \"object\"},\n"
     "                                        },\n"
     "                                        \"required\": [\"name\", \"args\"],\n"
-    "                                        \"additionalProperties\": False,\n"
-    "                                    }\n"
+    "                                        \"additionalProperties\": True,\n"
+    "                                    },\n"
+    "                                    any_order=True,\n"
     "                                ),\n"
     "                                end=TokenFormat(token=self.vocab[END_MESSAGE]),\n"
     "                            )\n"

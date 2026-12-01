@@ -33,7 +33,7 @@ if not (SRC and Path(SRC, "parser", "inkling.py").exists()):
 
 SPECIAL = ["<|message_model|>", "<|content_thinking|>", "<|content_text|>",
            "<|content_invoke_tool_json|>", "<|end_message|>", "<|eos|>"]
-CHARS = [chr(c) for c in range(32, 127)]
+CHARS = [chr(c) for c in range(32, 127)] + ["\n", "\u00fc"]
 VOCAB = SPECIAL + CHARS
 ID = {t: i for i, t in enumerate(VOCAB)}
 TOOL = '<|content_invoke_tool_json|>{"name":"terminal","args":{"command":"ls"}}<|end_message|>'
@@ -115,3 +115,35 @@ def test_unescaped_quote_inside_tool_call_string_is_rejected(adjust_request):
 
 def test_no_tools_no_grammar(adjust_request):
     assert adjust_request(tools=False) is None
+
+
+# Everything below is legitimate model output. The grammar exists to stop one thing (a raw quote inside a
+# string value); every case that a working 1.15.3 turn can contain must stay reachable.
+M, TH, TX, TJ, E = ("<|message_model|>", "<|content_thinking|>", "<|content_text|>",
+                    "<|content_invoke_tool_json|>", "<|end_message|>")
+
+
+def call(payload):
+    return f"{M}{TJ}{payload}{E}"
+
+
+ALLOWED = {
+    "empty args": call('{"name":"clock","args":{}}'),
+    "nested args, null, array, number, bool": call(
+        '{"name":"f","args":{"a":{"b":[1,2.5,-3e2,null,true]},"s":"x"}}'),
+    "unicode and escapes in a string": call(
+        '{"name":"terminal","args":{"command":"echo \\"hi\\" \\\\ \\n \\u00fc \u00fc"}}'),
+    "pretty printed json": call('{\n  "name": "f",\n  "args": {\n    "k": "v"\n  }\n}'),
+    "mcp style tool name": call('{"name":"mcp__slybase_wp__execute-ability.v2","args":{"x":1}}'),
+    "args before name": call('{"args":{"x":1},"name":"f"}'),
+    "extra key next to name/args": call('{"name":"f","args":{},"id":"call_1"}'),
+    "two tool calls in one turn": call('{"name":"a","args":{}}') + call('{"name":"b","args":{"x":1}}'),
+    "text block, then a tool call": f"{M}{TX}let me look{E}" + call('{"name":"a","args":{}}'),
+    "thinking, text, tool call": f"{M}{TH}plan{E}{M}{TX}ok{E}" + call('{"name":"a","args":{}}'),
+    "tool call, then closing text": call('{"name":"a","args":{}}') + f"{M}{TX}done{E}",
+}
+
+
+@pytest.mark.parametrize("name", ALLOWED)
+def test_legitimate_turn_is_not_blocked(adjust_request, name):
+    assert walk(adjust_request(), ALLOWED[name]) is None, name
