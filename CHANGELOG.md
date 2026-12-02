@@ -10,7 +10,7 @@ full benchmark tables in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions before 0.1.0 belong to the
 upstream repositories (StillDeadcode/vllm-radiance, ggz14/radiance-vllm-mxfp4).
 
-## [Unreleased]
+## [1.15.6] - 2026-12-02
 
 ### Fixed
 - **Prefix-cache checkpoint steps now decline to the upstream Triton/FLA prefill** (issue #282): R4D's `_plan()` no longer runs chunked-prefill kernels on a checkpoint step, so a later cache hit samples valid logits instead of garbage. Under `RADIANCE_GDN_LAZY=1` with a spec group such a step is not declinable (the 2-column lazy window has no state slots for the FLA checkpoint writer) and `_plan()` raises with a message pointing at `--no-enable-prefix-caching` / `RADIANCE_GDN_LAZY=0` instead of silently running the stock path.
