@@ -15,6 +15,16 @@ upstream repositories (StillDeadcode/vllm-radiance, ggz14/radiance-vllm-mxfp4).
 ### Fixed
 - **Prefix-cache checkpoint steps now decline to the upstream Triton/FLA prefill** (issue #282): R4D's `_plan()` no longer runs chunked-prefill kernels on a checkpoint step, so a later cache hit samples valid logits instead of garbage. Under `RADIANCE_GDN_LAZY=1` with a spec group such a step is not declinable (the 2-column lazy window has no state slots for the FLA checkpoint writer) and `_plan()` raises with a message pointing at `--no-enable-prefix-caching` / `RADIANCE_GDN_LAZY=0` instead of silently running the stock path.
 
+## [1.15.5] - 2026-12-01
+
+### Fixed
+- **Inkling-2 tool calls came back as plain text, without reasoning, on 1.15.4 (regression of the #285 grammar).** The 1.15.4 grammar put the `{"name": string, "args": object}` JSON schema on the **whole** turn of every request with `tools`, so the only legal output was a bare JSON object: no thinking block, no text answer, and the tool call arrived as text in `content` instead of `tool_calls` (an agent turn that should end in `[SILENT]` or a prose answer was forced into a tool-shaped object, too). The grammar is now a `TokenTriggeredTagsFormat`: thinking, text and the stop token stay free; only after `<|content_invoke_tool_json|>` and up to `<|end_message|>` the payload must match the schema, which keeps the #285 guarantee (no unescaped quote in a tool-call string value). The schema only has to make the payload well-formed, so key order and extra keys stay free; the first draft was stricter (fixed order, no extra keys) and blocked a legitimate `{"args":...,"name":...}` turn. `sly/patch_inkling2_tool_grammar.py`; anchors and the Dockerfile loop are unchanged. *Measured* on a production container (Inkling-2-Mini, 1.15.4 image with only the patched `vllm/parser/inkling.py` mounted), 8 requests with a `terminal` tool: 1.15.4 `tool_calls` 0/8, reasoning 0 characters; fixed 8/8, reasoning 216-605 characters. A text-only answer with tools present returns `content` + reasoning; a tool call whose argument contains `"` is escaped correctly; streaming delivers `tool_calls` and `reasoning`. Test `sly/inkling2/tests/test_patch_tool_grammar.py` applies the patch to the pinned `vllm/parser/inkling.py` and walks the grammar with xgrammar (thinking + text, tool call, rejected unescaped quote). 1.15.3 and earlier are unaffected; 1.15.4 is the only broken image.
+
+## [1.15.4] - 2026-11-30
+
+### Fixed
+- **Inkling-2 tool-call grammar (issue #285):** when `tools` are present and no client `response_format` is set, `InklingParser.adjust_request` now constrains the tool-call envelope with a `StructuralTag(format=JSONSchemaFormat({type: object, properties: {name: string, args: object}, required: [name, args], additionalProperties: false}))` grammar on `request.structured_outputs` and returns early — the decoder can no longer emit an unescaped double quote inside a tool-call string value (e.g. a raw `"` in the `query` argument, which vLLM's tool-call parser cannot parse). The existing structured-outputs branch is untouched (inert for `response_format` clients); inert without `tools`. `sly/patch_inkling2_tool_grammar.py`, no GPU required.
+
 ## [1.15.2] - 2026-11-28
 
 ### Fixed
