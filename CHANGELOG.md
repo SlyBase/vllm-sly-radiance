@@ -10,6 +10,11 @@ full benchmark tables in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions before 0.1.0 belong to the
 upstream repositories (StillDeadcode/vllm-radiance, ggz14/radiance-vllm-mxfp4).
 
+## [Unreleased]
+
+### Fixed
+- **Prefix-cache checkpoint steps now decline to the upstream Triton/FLA prefill** (issue #282): R4D's `_plan()` no longer runs chunked-prefill kernels on a checkpoint step, so a later cache hit samples valid logits instead of garbage. Under `RADIANCE_GDN_LAZY=1` with a spec group such a step is not declinable (the 2-column lazy window has no state slots for the FLA checkpoint writer) and `_plan()` raises with a message pointing at `--no-enable-prefix-caching` / `RADIANCE_GDN_LAZY=0` instead of silently running the stock path.
+
 ## [1.15.5] - 2026-12-01
 
 ### Fixed
@@ -410,7 +415,6 @@ the next step before a release.*
   - TDD: `sly/tests/test_vllm034_request_drifts_cpu.py` (8 tests) RED against 1.13.3, GREEN here;
     full suite 303 passed, 27 skipped; patch dryrun 183 hunks pass 2 NOOP.
 
-
 ## [1.13.3] - 2026-11-19
 
 ### Fixed
@@ -424,7 +428,6 @@ the next step before a release.*
   cactus prompt-length plumbing and the skip helper's InputBatch attributes verified present in 0.34.
   Dryrun 183 hunks pass 2 NOOP; `test_dflash_prefill_skip_cpu.py` 11 passed.
 
-
 ## [1.13.2] - 2026-11-19
 
 ### Fixed
@@ -436,7 +439,6 @@ the next step before a release.*
   `decode_cudagraph_capture_max_tokens(compilation_config)`; the <= 0.32 shape is kept. Audited the
   patch's other 0.34 call sites (scheduler hooks, dispatch guard, mamba_hybrid capture): names in
   scope. Patch dryrun 183 hunks, pass 2 all NOOP; patched cudagraph_utils parses.
-
 
 ## [1.13.1] - 2026-11-19
 
@@ -1389,7 +1391,6 @@ Measured (one R9700; engine A/Bs in one GPU window, fp8 = R4D_HYBRID):
   224k-token requests at once fit without preemption; 20 minutes of mixed load: 542 requests, no error.
   Also run with `KVCACHE=ram` and `KVCACHE=ram KVCACHE_EXACT=1` (2 GiB tier): multi-turn follow-up is
   token-identical to a cold run. Not tested: the disk tier, kv4 on other cards than the R9700.
-
 
 ## [1.4.0] - 2026-10-16
 

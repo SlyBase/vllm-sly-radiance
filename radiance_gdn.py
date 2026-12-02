@@ -589,18 +589,39 @@ def _plan(self, mixed_qkv, b, a, core_attn_out):
     if md is None:
         return None                                   # warm-up pass: the caller compiles kernels
     lazy_spec[0] = bool(LAZY and md.spec_sequence_masks is not None and md.num_spec_decodes > 0)
+
+    T = int(md.num_actual_tokens)
+    if T == 0:
+        return None
+
+    # Prefix-cache checkpoint step: the stock Triton/FLA prefill is the only path
+    # that exports the checkpoint states, so the fused path declines -- before any
+    # fallible check or state mutation (a declined prefill invalidates the lazy stash,
+    # and the invalidation must NOT run for the lazy+spec raise). In lazy mode with a
+    # spec group this step is NOT declinable: the 2-column window has no state slots
+    # for the FLA checkpoint writer and no GPU has run that combination, so raise with
+    # the workarounds instead of silently running the stock path. A checkpoint step
+    # without a spec group declines normally.
+    kv = self.kv_cache
+    ssm_state = kv[1]
+    if getattr(md, "checkpoint", None) is not None:
+        if LAZY and md.spec_sequence_masks is not None and md.num_spec_decodes > 0:
+            raise RuntimeError(
+                "radiance_gdn: prefix-cache checkpoint step with a spec group is not "
+                "supported under RADIANCE_GDN_LAZY=1: the lazy window has no candidate "
+                "columns for the FLA checkpoint writer. Run with --no-enable-prefix-"
+                "caching or RADIANCE_GDN_LAZY=0")
+        if LAZY and md.num_prefills > 0:
+            _lazy_invalidate(ssm_state, md, self.num_v_heads // self.tp_size)
+        return no("prefix-cache checkpoint step: upstream path exports the state")
+
     if not _geometry_ok(self):
         return no(f"geometry head_k {self.head_k_dim} head_v {self.head_v_dim} "
                   f"conv {self.conv_kernel_size}")
     if mixed_qkv.dtype != torch.bfloat16:
         return no(f"mixed_qkv dtype {mixed_qkv.dtype}")
 
-    T = int(md.num_actual_tokens)
-    if T == 0:
-        return None
-    kv = self.kv_cache
     conv_state = kv[0] if _conv_state_dim_first() else kv[0].transpose(-1, -2)
-    ssm_state = kv[1]
     # The temporal state may be fp32 (the HF config's mamba_ssm_dtype) or 16-bit
     # (--mamba-ssm-cache-dtype=float16/bfloat16, which halves the state traffic that is the whole
     # cost of the decode kernels). Each width needs a kernel compiled for it; decline rather than
