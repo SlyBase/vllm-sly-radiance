@@ -35,6 +35,37 @@ router would move expert routing. The loop message controllers run as a batched 
 The quantizer matches the compressed-tensors mxfp4-pack-quantized grid the kernels read: packed
 [N, K/2] uint8 (low nibble = even k, bit3 = sign), weight_scale [K/32, N] uint8 E8M0 (2^(e-127)),
 per-row reference exponent wref [N] = max block exponent (the folded W4A8 kernel's epilogue scale).
+
+## Prequantized dense-MXFP4 checkpoint
+
+A checkpoint can ship *already-quantized* dense MXFP4 weights instead of bf16, produced by
+`scripts/ink_dense_mxfp4.py` (same quantizer, bit-identical to `quantize_mxfp4` RTN). It is
+detected by the config key `mxfp4_dense` or by `*.weight_packed`/`*.weight_scale` tensors:
+
+- `model.llm.layers.N.attn.{wq_du,gate_attn,wk_dv,wv_dv,wr_du}.weight` (N=0..23) and
+  `model.llm.unembed.weight` each get `<base>.weight_packed` uint8 [N, K/2] (low nibble = even k,
+  bit 3 = sign, E2M1 magnitudes 0,.5,1,1.5,2,3,4,6) and `<base>.weight_scale` uint8 [N, K/32]
+  (E8M0, biased 127, scale 2**(e-127)).
+- The checkpoint stores scale as [N, K/32]; the in-memory layout is [K/32, N] -- transpose on load.
+- Everything else (experts NVFP4/MXFP8, router `mlp.gate`, controllers, norms, embed, visual, mtp)
+  keeps its original bf16/NVFP4 name+bytes.
+- `config.json` has an extra top-level key `mxfp4_dense` (marker) and the unchanged modelopt
+  NVFP4 `quantization_config`; `hf_quant_config.json` is stale for dense tensors (ignore).
+
+At load, `sly/patch_inkling2_mxfp4dense.py` intercepts `weight_packed`/`weight_scale` in
+`Inkling2ForConditionalGeneration.load_weights` before the dtype/param lookup, merges fused qkvr
+shards along N in shard order (padding rows to the full weight shape -- those rows are never read),
+and loads the packed/scale copies straight into the MXFP4 entries via `register_prequant()`:
+**no bf16 weight is allocated and no requantization happens**. The env knob is *not* required;
+the path is mandatory for a prequantized checkpoint. A missing HIP GEMV `.so` falls back to w4a8;
+if w4a8 is also unavailable a precise `RuntimeError` is raised.
+
+For the DSpark Markov fold (`Inkling2MarkovHead.fold`, which reads `lm_head.weight` row by row in
+fp64), a stubbed (prequantized) lm_head is dequantized from its MXFP4 entry via `dequant_mxfp4`,
+so `fold(dequant_mxfp4(packed, scale))` matches folding the bf16 head within MXFP4's ~0.11 relRMS.
+
+Mixed checkpoints (only some of the 145 dense tensors packed, others stay bf16 `.weight`) load
+fine: unlisted tensors go through the normal `register()` path.
 """
 import os
 import sys
@@ -42,6 +73,7 @@ import sys
 import torch
 
 ENABLED = os.environ.get("RADIANCE_INKLING2_MXFP4_DENSE", "0") == "1"
+_KNOB = ENABLED  # the user's explicit opt-in; a prequantized checkpoint sets ENABLED itself (see process_target)
 # the bf16 DFlash/DFlash2 drafter's transformer linears: on with the dense knob, or alone (e.g. a Qwen target)
 DFLASH_MXFP4 = os.environ.get("RADIANCE_DFLASH_MXFP4", "1" if ENABLED else "0") == "1"
 FREE_DFLASH_HEAD = os.environ.get("RADIANCE_INKLING2_FREE_DFLASH_HEAD", "1") == "1"  # see maybe_release_shared_head
@@ -271,6 +303,26 @@ def _rows(ent: dict, r0: int, n: int) -> dict:
             "dq": None if ent["dq"] is None else ent["dq"][r0:r0 + n]}
 
 
+def _prequant_entry(packed_nk2: torch.Tensor, scale_nk32: torch.Tensor) -> dict:
+    """Build a MODE entry from *already-quantized* checkpoint tensors.
+
+    `packed_nk2` [N, K/2] u8 and `scale_nk32` [N, K/32] u8 E8M0 are the checkpoint layout
+    (scale transposed vs the in-memory [K/32, N]). No bf16 is allocated, no requantization:
+    the codes and scales are used verbatim. Returns the same entry shape `register`'s
+    `_entries` produces for the given MODE.
+    """
+    scale_kn = scale_nk32.T.contiguous()  # [K/32, N] in-memory layout
+    n = packed_nk2.shape[0]
+    assert scale_nk32.shape == (n, packed_nk2.shape[1] * 2 // 32), \
+        f"scale {tuple(scale_nk32.shape)} != [N={n}, K/32]"
+    if MODE == "gemv":  # tiles only: the [N, K/2] copy is not kept
+        qt, st = pack_mx4(packed_nk2, scale_kn)
+        return {"qt": qt, "st": st}
+    return {"packed": packed_nk2, "scale": scale_kn,
+            "wref": scale_kn.max(dim=0).values.contiguous(),
+            "dq": dequant_mxfp4(packed_nk2, scale_kn) if MODE == "w4a16" else None}
+
+
 def _entries(w: torch.Tensor, rows) -> tuple:
     """Quantize `w` -> (entry, [entry per row slice in `rows`]) in the layout MODE's kernel reads."""
     packed, scale, wref = quantize_mxfp4(w)
@@ -282,6 +334,49 @@ def _entries(w: torch.Tensor, rows) -> tuple:
     ent = {"packed": packed, "scale": scale, "wref": wref,
            "dq": dequant_mxfp4(packed, scale) if MODE == "w4a16" else None}
     return ent, [_rows(ent, r0, n) for r0, n in rows]
+
+
+@torch.no_grad()
+def register_prequant(p: torch.nn.Parameter, packed: torch.Tensor, scale: torch.Tensor,
+                      rows=(), free: bool = True) -> None:
+    """Like `register` but the MXFP4 copy already exists (prequantized checkpoint).
+
+    `packed` [N, K/2] u8 and `scale` [N, K/32] u8 E8M0 (checkpoint layout) are stored
+    verbatim as the weight's MXFP4 entry. The bf16 weight is released (stubbed) unless
+    `free=False`. No bf16 is allocated and no requantization happens.
+    """
+    w = p.data
+    if _key(w) in _CACHE or _is_stub(w) or not _eligible(w):  # already done
+        return
+    # fused qkvr: packed/scale cover the real shards; the weight may carry padding rows
+    # (e.g. MergedColumnParallelLinear alignment pad) that are never loaded from the
+    # checkpoint. Zero-pad to the full weight shape -- those rows are never read.
+    if packed.shape[0] < w.shape[0]:
+        pad = w.shape[0] - packed.shape[0]
+        packed = torch.cat([packed, packed.new_zeros(pad, packed.shape[1])], dim=0)
+        scale = torch.cat([scale, scale.new_zeros(pad, scale.shape[1])], dim=0)
+    assert packed.shape[0] == w.shape[0] and packed.shape[1] * 2 == w.shape[1], \
+        f"packed {tuple(packed.shape)} != [N={w.shape[0]}, K/2={w.shape[1] // 2}]"
+    assert scale.shape[0] == w.shape[0] and scale.shape[1] == w.shape[1] // 32, \
+        f"scale {tuple(scale.shape)} != [N={w.shape[0]}, K/32={w.shape[1] // 32}]"
+    view = _stub(w) if free else w
+    ent = _prequant_entry(packed, scale)
+    _CACHE[_key(view)] = ent
+    _STATS[0] += 1
+    _STATS[1] += sum(t.numel() * t.element_size() for t in ent.values() if t is not None)
+    if MODE == "gemv":
+        sub = [_tiles(ent, r0, n) if r0 % MX_TILE == 0
+               else _prequant_entry(packed[r0:r0 + n], scale[:, r0:r0 + n].T)
+               for r0, n in rows]
+    else:
+        sub = [_rows(ent, r0, n) for r0, n in rows]
+    for (r0, n), e in zip(rows, sub):
+        _CACHE[_key(view[r0:r0 + n])] = e
+        if (e["qt"] if e.get("qt") is not None else e["packed"]).data_ptr() != \
+                (ent["qt"] if ent.get("qt") is not None else ent["packed"]).data_ptr():
+            _STATS[1] += sum(t.numel() * t.element_size() for t in e.values() if t is not None)
+    if free:
+        p.data = view
 
 
 @torch.no_grad()
@@ -338,16 +433,47 @@ def _qkvr_rows(attn):
 
 def process_target(model) -> None:
     """Load-time hook of Inkling2ForConditionalGeneration: quantize + release every attention qkvr / wo_ud
-    (the weights ops.linear.linear() gets), quantize the lm_head and KEEP it (see release_head)."""
-    if not _ready(model):
+    (the weights ops.linear.linear() gets), quantize the lm_head and KEEP it (see release_head).
+
+    For a *prequantized* checkpoint (config key ``mxfp4_dense`` or ``*.weight_packed`` tensors
+    intercepted by the patched ``load_weights``), the packed/scale copies are loaded straight into
+    the MXFP4 entries via ``register_prequant`` -- no bf16 weight is allocated and no requantization
+    happens. The env knob is *not* required for this path; it is mandatory.
+    """
+    global MODE, ENABLED, DFLASH_MXFP4
+    prequant = getattr(model, "_mxfp4_prequant", None) or {}
+    if prequant:
+        # Mandatory path: the stubbed weights have no bf16, so the dispatch must be on without the env knob
+        # (and the drafter follows, like with the knob). Tensors that stay bf16 in the checkpoint stay bf16
+        # unless the knob is set explicitly (mixed-precision checkpoints).
+        ENABLED = True
+        DFLASH_MXFP4 = os.environ.get("RADIANCE_DFLASH_MXFP4", "1") == "1"
+        if MODE == "gemv" and _resolve_mx() is None:
+            sys.stderr.write("[radiance.inkling2.mxfp4dense] MODE=gemv needs radiance_inkling2_mx4, using w4a8\n")
+            MODE = "w4a8"
+        if MODE == "w4a8":
+            if _resolve_op() is None:
+                raise RuntimeError("[radiance.inkling2.mxfp4dense] prequantized checkpoint but the radiance_mxfp4 "
+                                   "W4A8 op is unavailable (missing .so) -- cannot load bf16-free weights")
+            _setup_scratch(next(model.parameters()).device)
+    elif not _ready(model):
         return
-    for m in model.modules():
+    for name, m in model.named_modules():
         if hasattr(m, "qkvr") and hasattr(m, "wo_ud"):
-            register(m.qkvr.weight, _qkvr_rows(m))
-            register(m.wo_ud.weight)
+            for attr, rows in (("qkvr", _qkvr_rows(m)), ("wo_ud", ())):
+                w = getattr(m, attr).weight
+                pq = prequant.get(f"{name}.{attr}.weight")
+                if pq is not None:
+                    register_prequant(w, pq["packed"], pq["scale"], rows)
+                elif _KNOB or not prequant:
+                    register(w, rows)
     # LoRA swaps in the stock LogitsProcessor, which reads the bf16 head itself: leave that one alone
     if "_apply_head" in vars(type(model.logits_processor)):
-        register(model.lm_head.weight, free=False)
+        pq = prequant.get("lm_head.weight")
+        if pq is not None:
+            register_prequant(model.lm_head.weight, pq["packed"], pq["scale"], free=True)
+        elif _KNOB or not prequant:
+            register(model.lm_head.weight, free=False)
     _report("the target")
 
 

@@ -10,6 +10,11 @@ full benchmark tables in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions before 0.1.0 belong to the
 upstream repositories (StillDeadcode/vllm-radiance, ggz14/radiance-vllm-mxfp4).
 
+## [Unreleased]
+
+### Added
+- **Inkling-2-Mini: serve a pre-quantized dense-MXFP4 checkpoint** (`config.json` key `mxfp4_dense` or `*.weight_packed`/`*.weight_scale` tensors). `sly/patch_inkling2_mxfp4dense.py` intercepts `weight_packed`/`weight_scale` in `Inkling2ForConditionalGeneration.load_weights`, merges fused qkvr shards along N, and loads the packed/scale copies straight into the MXFP4 entries via `register_prequant()` -- no bf16 weight is allocated and no requantization happens. The env knob is not required for this path; it is mandatory. The DSpark Markov fold dequantizes the stubbed lm_head from the MXFP4 entry (`dequant_mxfp4`) so `fold(dequant)` matches folding the bf16 head. CPU tests in `sly/inkling2/tests/test_prequant_ckpt.py` cover round-trip vs load-time `quantize_mxfp4`, fused qkvr concatenation, head fold equality, and bf16-checkpoint unchanged behaviour.
+
 ## [1.15.6] - 2026-12-02
 
 ### Fixed
