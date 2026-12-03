@@ -550,6 +550,6 @@ def test_verify_catches_wrong_config_marker(built, src):
 
 def test_verify_partial_build_needs_the_same_layers(src, tmp_path, codes):
     out = tmp_path / "out"
-    pack(src, out, codes=str(codes), layers=[0, 2])
+    pack(src, out, codes=str(codes), layers=[0, 2], shard_gb=0.0001)
     assert check(out, src, codes=str(codes), layers=[0, 2]) == []
     assert check(out, src, codes=str(codes)) != []  # the full expectation has layer 1 and the head
