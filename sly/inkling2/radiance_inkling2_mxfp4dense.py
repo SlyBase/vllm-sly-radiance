@@ -336,6 +336,37 @@ def _entries(w: torch.Tensor, rows) -> tuple:
     return ent, [_rows(ent, r0, n) for r0, n in rows]
 
 
+def prequant_add(store: dict, name: str, shard_id, weight, device) -> str:
+    """Record one `<base>.weight_packed` / `<base>.weight_scale` checkpoint tensor in `store`
+    ({base: {shard_id: {"packed", "scale"}}}, shard_id None for an unfused weight) and return `base`.
+    The tensor moves to `device` NOW: the safetensors iterator yields host tensors one at a time, so the host
+    copy dies with the iterator step and only the 4-bit bytes stay (on the GPU) until process_target."""
+    base, kind = name.rsplit("_", 1)  # "<x>.weight" + "packed" | "scale"
+    store.setdefault(base, {}).setdefault(shard_id, {})[kind] = weight.to(device)
+    return base
+
+
+def prequant_merge(store: dict, num_shards: dict) -> dict:
+    """{base: {"packed": [N, K/2], "scale": [N, K/32]}}: fused shards concatenated along N in shard-id order.
+    `num_shards` = {fused-name marker (".attn.qkvr."): shard count}. A fused weight must come with ALL its
+    shards: a missing one (e.g. attn_sink_proj left bf16) would shift every later row, so it is an error."""
+    out = {}
+    for base, shards in store.items():
+        for sid, t in shards.items():
+            if not {"packed", "scale"} <= t.keys():
+                raise ValueError(f"{base}: shard {sid} has {sorted(t)}; a prequantized weight needs "
+                                 "weight_packed AND weight_scale")
+        if None in shards:
+            out[base] = shards[None]
+            continue
+        want = next((n for f, n in num_shards.items() if f in base), len(shards))
+        if sorted(shards) != list(range(want)):
+            raise ValueError(f"{base}: prequantized shards {sorted(shards)} but the fused weight has {want}; "
+                             "every shard must be packed (or none)")
+        out[base] = {k: torch.cat([shards[i][k] for i in range(want)], dim=0) for k in ("packed", "scale")}
+    return out
+
+
 @torch.no_grad()
 def register_prequant(p: torch.nn.Parameter, packed: torch.Tensor, scale: torch.Tensor,
                       rows=(), free: bool = True) -> None:
@@ -359,6 +390,7 @@ def register_prequant(p: torch.nn.Parameter, packed: torch.Tensor, scale: torch.
         f"packed {tuple(packed.shape)} != [N={w.shape[0]}, K/2={w.shape[1] // 2}]"
     assert scale.shape[0] == w.shape[0] and scale.shape[1] == w.shape[1] // 32, \
         f"scale {tuple(scale.shape)} != [N={w.shape[0]}, K/32={w.shape[1] // 32}]"
+    packed, scale = packed.to(w.device), scale.to(w.device)
     view = _stub(w) if free else w
     ent = _prequant_entry(packed, scale)
     _CACHE[_key(view)] = ent
@@ -366,7 +398,7 @@ def register_prequant(p: torch.nn.Parameter, packed: torch.Tensor, scale: torch.
     _STATS[1] += sum(t.numel() * t.element_size() for t in ent.values() if t is not None)
     if MODE == "gemv":
         sub = [_tiles(ent, r0, n) if r0 % MX_TILE == 0
-               else _prequant_entry(packed[r0:r0 + n], scale[:, r0:r0 + n].T)
+               else _prequant_entry(packed[r0:r0 + n], scale[r0:r0 + n])
                for r0, n in rows]
     else:
         sub = [_rows(ent, r0, n) for r0, n in rows]

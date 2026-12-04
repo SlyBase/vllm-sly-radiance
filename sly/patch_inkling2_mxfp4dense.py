@@ -118,38 +118,29 @@ def main():
         "                break\n"
         "            # prequantized MXFP4 dense: intercept <base>.weight_packed / .weight_scale\n"
         "            # before the dtype/param lookup (they are not model parameters).\n"
-        "            if name.endswith(\".weight_packed\") or name.endswith(\".weight_scale\"):\n"
-        "                base = name[: -len(\"_packed\")] if name.endswith(\"_packed\") \\\n"
-        "                    else name[: -len(\"_scale\")]\n"
-        "                kind = \"packed\" if name.endswith(\"_packed\") else \"scale\"\n"
-        "                if shard_id is not None:\n"
-        "                    self._mxfp4_shards.setdefault(base, {}).setdefault(shard_id, {})[kind] = weight\n"
-        "                    loaded_shards.add((base, shard_id))\n"
-        "                else:\n"
-        "                    self._mxfp4_shards.setdefault(base, {}).setdefault(None, {})[kind] = weight\n"
+        "            if name.endswith((\".weight_packed\", \".weight_scale\")):\n"
+        "                from radiance_inkling2_mxfp4dense import prequant_add\n\n"
+        "                base = prequant_add(\n"
+        "                    self._mxfp4_shards, name, shard_id, weight, next(iter(params.values())).device\n"
+        "                )\n"
+        "                if shard_id is None:\n"
         "                    loaded.add(base)\n"
+        "                else:\n"
+        "                    loaded_shards.add((base, shard_id))\n"
         "                continue\n"
         "            if name not in params:\n",
-        "self._mxfp4_shards.setdefault",
+        "prequant_add(",
         "inkling2 mxfp4dense: intercept weight_packed/weight_scale in load_weights",
     )
     apply(
         ROOT / "nvidia/model.py",
         "        num_shards = Counter(new for new, _ in self._shards.values())\n",
-        "        # merge fused prequantized shards (qkvr) along N (dim 0) in shard order\n"
-        "        for base, shards in self._mxfp4_shards.items():\n"
-        "            if None in shards:  # non-fused (wo_ud, lm_head): already complete\n"
-        "                self._mxfp4_prequant[base] = shards[None]\n"
-        "            else:\n"
-        "                packed = torch.cat(\n"
-        "                    [shards[i][\"packed\"] for i in sorted(shards)], dim=0\n"
-        "                )\n"
-        "                scale = torch.cat(\n"
-        "                    [shards[i][\"scale\"] for i in sorted(shards)], dim=0\n"
-        "                )\n"
-        "                self._mxfp4_prequant[base] = {\"packed\": packed, \"scale\": scale}\n"
-        "        num_shards = Counter(new for new, _ in self._shards.values())\n",
-        "self._mxfp4_prequant[base]",
+        "        num_shards = Counter(new for new, _ in self._shards.values())\n"
+        "        if self._mxfp4_shards:  # merge fused prequantized shards along N (dim 0), all shards or none\n"
+        "            from radiance_inkling2_mxfp4dense import prequant_merge\n\n"
+        "            self._mxfp4_prequant = prequant_merge(self._mxfp4_shards, num_shards)\n"
+        "            self._mxfp4_shards = {}\n",
+        "prequant_merge(",
         "inkling2 mxfp4dense: merge fused prequantized shards in load_weights",
     )
     apply(
