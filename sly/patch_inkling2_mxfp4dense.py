@@ -100,15 +100,16 @@ def main():
         "from radiance_inkling2_mxfp4dense import release_head",
         "inkling2 mxfp4dense: free the bf16 lm_head after the draft folded it (opt-in)",
     )
+    # --- prequantized checkpoint (<base>.weight_packed / .weight_scale): collected here per base and shard id,
+    #     assembled and registered in process_target (it knows the qkvr row layout) ---
     apply(
         ROOT / "nvidia/model.py",
         "        loaded: set[str] = set()\n"
         "        loaded_shards: set[tuple[str, int]] = set()\n",
         "        loaded: set[str] = set()\n"
         "        loaded_shards: set[tuple[str, int]] = set()\n"
-        "        self._mxfp4_shards: dict = {}  # base -> {shard_id: {kind: tensor}}\n"
-        "        self._mxfp4_prequant: dict = {}\n",
-        "self._mxfp4_shards",
+        "        self._mxfp4_shards: dict = {}  # base -> {shard_id | None: {\"packed\"|\"scale\": tensor}}\n",
+        "self._mxfp4_shards: dict",
         "inkling2 mxfp4dense: prequant dict init in load_weights",
     )
     apply(
@@ -116,53 +117,29 @@ def main():
         "                break\n"
         "            if name not in params:\n",
         "                break\n"
-        "            # prequantized MXFP4 dense: intercept <base>.weight_packed / .weight_scale\n"
-        "            # before the dtype/param lookup (they are not model parameters).\n"
-        "            if name.endswith(\".weight_packed\") or name.endswith(\".weight_scale\"):\n"
-        "                base = name[: -len(\"_packed\")] if name.endswith(\"_packed\") \\\n"
-        "                    else name[: -len(\"_scale\")]\n"
-        "                kind = \"packed\" if name.endswith(\"_packed\") else \"scale\"\n"
-        "                if shard_id is not None:\n"
-        "                    self._mxfp4_shards.setdefault(base, {}).setdefault(shard_id, {})[kind] = weight\n"
-        "                    loaded_shards.add((base, shard_id))\n"
-        "                else:\n"
-        "                    self._mxfp4_shards.setdefault(base, {}).setdefault(None, {})[kind] = weight\n"
+        "            if name.endswith((\".weight_packed\", \".weight_scale\")) and name.rpartition(\"_\")[0] in params:\n"
+        "                base, _, kind = name.rpartition(\"_\")  # prequantized MXFP4: not a model parameter\n"
+        "                self._mxfp4_shards.setdefault(base, {}).setdefault(shard_id, {})[kind] = weight\n"
+        "                if shard_id is None:\n"
         "                    loaded.add(base)\n"
+        "                else:\n"
+        "                    loaded_shards.add((base, shard_id))\n"
         "                continue\n"
         "            if name not in params:\n",
-        "self._mxfp4_shards.setdefault",
+        "self._mxfp4_shards.setdefault(base, {})",
         "inkling2 mxfp4dense: intercept weight_packed/weight_scale in load_weights",
-    )
-    apply(
-        ROOT / "nvidia/model.py",
-        "        num_shards = Counter(new for new, _ in self._shards.values())\n",
-        "        # merge fused prequantized shards (qkvr) along N (dim 0) in shard order\n"
-        "        for base, shards in self._mxfp4_shards.items():\n"
-        "            if None in shards:  # non-fused (wo_ud, lm_head): already complete\n"
-        "                self._mxfp4_prequant[base] = shards[None]\n"
-        "            else:\n"
-        "                packed = torch.cat(\n"
-        "                    [shards[i][\"packed\"] for i in sorted(shards)], dim=0\n"
-        "                )\n"
-        "                scale = torch.cat(\n"
-        "                    [shards[i][\"scale\"] for i in sorted(shards)], dim=0\n"
-        "                )\n"
-        "                self._mxfp4_prequant[base] = {\"packed\": packed, \"scale\": scale}\n"
-        "        num_shards = Counter(new for new, _ in self._shards.values())\n",
-        "self._mxfp4_prequant[base]",
-        "inkling2 mxfp4dense: merge fused prequantized shards in load_weights",
     )
     apply(
         ROOT / "nvidia/dspark.py",
         "        head.fold(self.lm_head.weight)\n",
         "        head_weight = self.lm_head.weight\n"
-        "        if head_weight.data.stride(-1) == 0:  # stubbed (prequantized): dequant from MXFP4\n"
-        "            from radiance_inkling2_mxfp4dense import _CACHE, _key, dequant_mxfp4\n"
+        "        if head_weight.data.stride(-1) == 0:  # stubbed (prequantized): fold row-wise from MXFP4\n"
+        "            from radiance_inkling2_mxfp4dense import _CACHE, _key, DequantRows\n"
         "            ent = _CACHE.get(_key(head_weight.data))\n"
         "            if ent is None:\n"
         "                raise RuntimeError(\n"
         "                    \"[radiance.inkling2.mxfp4dense] prequantized lm_head has no MXFP4 entry\")\n"
-        "            head_weight = dequant_mxfp4(ent[\"packed\"], ent[\"scale\"])\n"
+        "            head_weight = DequantRows(ent, head_weight.shape[0], head_weight)\n"
         "        head.fold(head_weight)\n",
         "head_weight.data.stride(-1) == 0",
         "inkling2 mxfp4dense: dequantize stubbed lm_head for the Markov fold",

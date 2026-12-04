@@ -221,58 +221,94 @@ def test_roundtrip_safetensors_matches_load_time_quantization(tmp_path):
 
 
 # ---------------------------------------------------------------------------
-# Fused qkvr: packed/scale rows concatenate along N in shard order
+# Fused qkvr with the REAL Inkling2 geometry: [wq_du | wr_du | gate_attn | attn_sink_proj | wk_dv | wv_dv | pad].
+# attn_sink_proj (N=24) stays bf16 in the checkpoint, so k/v sit at row offsets that are not tile aligned.
 # ---------------------------------------------------------------------------
+
+SHARD_ROWS = [64, 16, 64, 5, 32, 32]  # wq_du, wr_du, gate_attn, sink, wk_dv, wv_dv (+3 pad rows)
+SINK = 3
+K = 128
 
 
 class FakeQKVLayer(torch.nn.Module):
     """Minimal attention-like module with fused qkvr + wo_ud, like Inkling2Attention."""
 
-    def __init__(self, shard_rows, k):
+    def __init__(self, shard_rows=SHARD_ROWS, k=K):
         super().__init__()
         self.split_sizes = list(shard_rows) + [3]  # trailing pad like the real model
         self.q_side_splits = [*shard_rows[:4], -sum(shard_rows[:4]) % 8]
-        total = sum(shard_rows) + 3
-        self.qkvr = torch.nn.Linear(k, total, bias=False, dtype=torch.bfloat16)
+        self.qkvr = torch.nn.Linear(k, sum(shard_rows) + 3, bias=False, dtype=torch.bfloat16)
         self.wo_ud = torch.nn.Linear(k, 32, bias=False, dtype=torch.bfloat16)
 
 
-def test_fused_qkvr_concatenation_along_n():
-    """qkvr's packed/scale rows concatenate along N in shard order; row slices work."""
-    m = load(RADIANCE_INKLING2_MXFP4_DENSE="1", RADIANCE_INKLING2_MXFP4_DENSE_MODE="w4a16",
-             RADIANCE_INKLING2_MXFP4_DENSE_MIN_N="32")
-    k = 128
-    shard_rows = [64, 16, 64, 5, 32, 32]  # wq_du, wr_du, gate_attn, sink, wk_dv, wv_dv
-    layer = FakeQKVLayer(shard_rows, k)
+class FakeModel(torch.nn.Module):
+    def __init__(self, layer):
+        super().__init__()
+        self.model = torch.nn.ModuleDict({"layers": torch.nn.ModuleDict({"0": torch.nn.ModuleDict({"attn": layer})})})
+        self.lm_head = torch.nn.Linear(K, 64, bias=False, dtype=torch.bfloat16)
+        self.logits_processor = type("L", (), {})()  # no _apply_head: the head is left alone
 
-    packed_parts, scale_parts = [], []
-    original_shards = []
+
+def qkvr_parts(m, w, order):
+    """{shard_id: {"packed", "scale"}} as the patched load_weights collects them (sink is bf16: absent)."""
+    parts, off = {}, 0
+    for i, rows in enumerate(SHARD_ROWS):
+        if i != SINK:
+            p, s_kn, _ = m.quantize_mxfp4(w[off:off + rows])
+            parts[i] = {"packed": p, "scale": s_kn.T.contiguous()}
+        off += rows
+    return {i: parts[i] for i in order}
+
+
+@pytest.mark.parametrize("order", [[0, 1, 2, 4, 5], [5, 4, 2, 1, 0], [4, 0, 5, 2, 1]])
+def test_fused_qkvr_prequant_matches_load_time_quantization(order):
+    """Shards land at their true rows whatever the arrival order, the bf16 sink rows are quantized at
+    load, and every entry (whole weight and the q-side / k / v row slices) is bit-identical to the
+    knob path's register() of the same bf16 weight."""
+    m = load(RADIANCE_INKLING2_MXFP4_DENSE_MODE="gemv", RADIANCE_INKLING2_MXFP4_DENSE_MIN_N="32")
+    m._mx = object()  # pretend the HIP GEMV is importable; only the tile packing is exercised
     torch.manual_seed(5)
-    for rows in shard_rows:
-        w_shard = torch.randn(rows, k, dtype=torch.bfloat16)
-        original_shards.append(w_shard)
-        p, s_kn, _ = m.quantize_mxfp4(w_shard)  # s_kn: [K/32, N_i]
-        packed_parts.append(p)
-        scale_parts.append(s_kn.T.contiguous())  # [N_i, K/32]
+    w = torch.randn(sum(SHARD_ROWS) + 3, K, dtype=torch.bfloat16)
+    w[-3:] = 0  # pad rows
 
-    packed = torch.cat(packed_parts, dim=0)  # [total_packed, K/2]
-    scale_nk32 = torch.cat(scale_parts, dim=0)  # [total_packed, K/32]
+    ref = FakeQKVLayer()
+    ref.qkvr.weight.data = w.clone()
+    m.register(ref.qkvr.weight, _rows := m._qkvr_rows(ref))
 
-    p = layer.qkvr.weight
-    m.register_prequant(p, packed, scale_nk32)
-    assert m._is_stub(p.data)
-    assert m._key(p.data) in m._CACHE
+    layer = FakeQKVLayer()
+    layer.qkvr.weight.data = torch.randn_like(w) * 100  # rows the checkpoint never writes: must be ignored
+    s0 = sum(SHARD_ROWS[:SINK])
+    layer.qkvr.weight.data[s0:s0 + SHARD_ROWS[SINK]] = w[s0:s0 + SHARD_ROWS[SINK]]  # the bf16 sink, normal loader
+    model = FakeModel(layer)
+    model._mxfp4_shards = {"model.layers.0.attn.qkvr.weight": qkvr_parts(m, w, order)}
+    m.process_target(model)
 
-    ent = m._CACHE[m._key(p.data)]
-    offset = 0
-    for i, rows in enumerate(shard_rows):
-        sub = m._rows(ent, offset, rows)
-        assert torch.equal(sub["packed"], packed[offset:offset + rows])
-        # _rows returns scale in [K/32, n] in-memory layout; transpose for comparison
-        assert torch.equal(sub["scale"], scale_nk32[offset:offset + rows].T.contiguous())
-        ent_slice, _ = m._entries(original_shards[i], [])
-        assert torch.equal(sub["packed"], ent_slice["packed"])
-        offset += rows
+    assert m._is_stub(layer.qkvr.weight.data)
+    for (r0, n) in [(0, len(w))] + _rows:
+        a = m._CACHE[m._key(layer.qkvr.weight.data[r0:r0 + n])]
+        b = m._CACHE[m._key(ref.qkvr.weight.data[r0:r0 + n])]
+        assert torch.equal(a["qt"], b["qt"]) and torch.equal(a["st"], b["st"]), (r0, n)
+
+
+def test_prequant_pair_incomplete_raises():
+    m = load(RADIANCE_INKLING2_MXFP4_DENSE_MODE="w4a16", RADIANCE_INKLING2_MXFP4_DENSE_MIN_N="32")
+    layer = FakeQKVLayer()
+    model = FakeModel(layer)
+    parts = qkvr_parts(m, torch.randn(sum(SHARD_ROWS) + 3, K, dtype=torch.bfloat16), [0, 1, 2, 4, 5])
+    del parts[1]["scale"]
+    model._mxfp4_shards = {"model.layers.0.attn.qkvr.weight": parts}
+    with pytest.raises(ValueError, match="weight_scale"):
+        m.process_target(model)
+
+
+def test_prequant_parts_are_released_after_load():
+    m = load(RADIANCE_INKLING2_MXFP4_DENSE_MODE="w4a16", RADIANCE_INKLING2_MXFP4_DENSE_MIN_N="32")
+    layer = FakeQKVLayer()
+    p, s, _ = m.quantize_mxfp4(layer.wo_ud.weight.data)
+    model = FakeModel(layer)
+    model._mxfp4_shards = {"model.layers.0.attn.wo_ud.weight": {None: {"packed": p, "scale": s.T.contiguous()}}}
+    m.process_target(model)
+    assert model._mxfp4_shards == {}  # the CPU copies of the checkpoint tensors are not kept alive
 
 
 # ---------------------------------------------------------------------------
@@ -326,32 +362,148 @@ def test_knob_off_no_prequant():
 
 
 def test_process_target_prequant_mixed_checkpoint():
-    """A prequantized checkpoint turns the dispatch on without the env knob; tensors absent from it stay bf16."""
-    M = load(RADIANCE_INKLING2_MXFP4_DENSE_MODE="w4a16")
+    """A prequantized checkpoint turns the dispatch on without the env knob; tensors absent from it stay bf16,
+    and the drafter's own linears are NOT quantized unless the user set the knob (like with a bf16 checkpoint)."""
+    M = load(RADIANCE_INKLING2_MXFP4_DENSE_MODE="w4a16", RADIANCE_INKLING2_MXFP4_DENSE_MIN_N="32")
     assert not M.ENABLED
-
-    class Attn(torch.nn.Module):
-        def __init__(s):
-            super().__init__()
-            s.qkvr = torch.nn.Linear(64, 512, bias=False)
-            s.wo_ud = torch.nn.Linear(64, 512, bias=False)
-
-    class Model(torch.nn.Module):
-        def __init__(s):
-            super().__init__()
-            s.model = torch.nn.ModuleDict({"layers": torch.nn.ModuleDict({"0": torch.nn.ModuleDict({"attn": Attn()})})})
-            s.lm_head = torch.nn.Linear(64, 512, bias=False)
-            s.logits_processor = type("L", (), {"_apply_head": 1})()
-
-    m = Model()
-    w = m.model.layers["0"]["attn"].wo_ud.weight.data.to(torch.bfloat16)
+    layer = FakeQKVLayer()
+    model = FakeModel(layer)
+    w = layer.wo_ud.weight.data
     p, sc, _ = M.quantize_mxfp4(w)
-    m.model.layers["0"]["attn"].wo_ud.weight.data = w
-    m._mxfp4_prequant = {"model.layers.0.attn.wo_ud.weight": {"packed": p, "scale": sc.T.contiguous()}}
+    model._mxfp4_shards = {"model.layers.0.attn.wo_ud.weight": {None: {"packed": p, "scale": sc.T.contiguous()}}}
     seen = []
-    M.register = lambda *a, **k: seen.append(("bf16-register", a[0].shape))
-    M._qkvr_rows = lambda a: []
-    M.process_target(m)
-    assert M.ENABLED and M.DFLASH_MXFP4
+    M.register = lambda *a, **k: seen.append(a[0].shape)
+    M.process_target(model)
+    assert M.ENABLED and not M.DFLASH_MXFP4
     assert seen == []                                   # qkvr + head stay bf16 (no knob), nothing requantized
-    assert M._key(m.model.layers["0"]["attn"].wo_ud.weight.data) in M._CACHE or M._is_stub(m.model.layers["0"]["attn"].wo_ud.weight.data)
+    assert M._is_stub(layer.wo_ud.weight.data)
+
+    class Draft(torch.nn.Module):
+        def __init__(s):
+            super().__init__()
+            s.qkv_proj = torch.nn.Linear(K, 96, bias=False, dtype=torch.bfloat16)
+    d = Draft()
+    M.process_draft(d)
+    assert not M._is_stub(d.qkv_proj.weight.data)       # knob off: the draft stays bf16
+
+
+
+# ---------------------------------------------------------------------------
+# The PATCHED vLLM Inkling2ForConditionalGeneration.load_weights, run on CPU with the model's real name
+# mapping (_renames/_shards are read from the same file). Needs the tree ci/patch_dryrun.sh leaves behind
+# (.dryrun*/venv/.../site-packages) or RADIANCE_PATCHED_MODEL_PY; skipped without it.
+# ---------------------------------------------------------------------------
+
+import ast
+import textwrap
+from collections import Counter
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from types import SimpleNamespace
+
+_SENTINEL = "name.rpartition(\"_\")[0] in params"
+
+
+def _patched_model_py():
+    env = os.environ.get("RADIANCE_PATCHED_MODEL_PY")
+    cands = [Path(env)] if env else sorted(Path(__file__).resolve().parents[3].glob(
+        ".dryrun*/venv/lib/python*/site-packages/vllm/models/inkling2/nvidia/model.py"))
+    for c in cands:
+        if c.is_file() and _SENTINEL in c.read_text():
+            return c
+    pytest.skip("no patched vllm/models/inkling2/nvidia/model.py (run ci/patch_dryrun.sh)")
+
+
+def _real_loader():
+    """(unbound load_weights, _renames, _shards) of the patched model.py."""
+    src = _patched_model_py().read_text()
+    cls = next(n for n in ast.parse(src).body if isinstance(n, ast.ClassDef) and n.name == "Inkling2ForConditionalGeneration")
+    fn = next(n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "load_weights")
+    attrs = {t.id: ast.literal_eval(n.value) for n in cls.body if isinstance(n, ast.Assign)
+             for t in n.targets if isinstance(t, ast.Name) and t.id in ("_renames", "_shards")}
+    import re
+    ns = {"re": re, "torch": torch, "Counter": Counter, "Callable": Callable, "Iterable": Iterable,
+          "default_weight_loader": lambda p, w: p.data.copy_(w)}
+    exec(textwrap.dedent(ast.get_source_segment(src, fn)), ns)
+    return ns["load_weights"], attrs["_renames"], attrs["_shards"]
+
+
+def _fake_model(params, num_layers=2):
+    load_weights, renames, shards = _real_loader()
+    return SimpleNamespace(named_parameters=lambda: params.items(), text_config=SimpleNamespace(num_hidden_layers=num_layers),
+                           visual=None, _renames=renames, _shards=shards), load_weights
+
+
+def _qkvr_param():
+    p = torch.nn.Parameter(torch.zeros(sum(SHARD_ROWS) + 3, K, dtype=torch.bfloat16), requires_grad=False)
+    offs = [sum(SHARD_ROWS[:i]) for i in range(6)]
+    p.weight_loader = lambda param, w, sid: param.data[offs[sid]:offs[sid] + w.shape[0]].copy_(w)
+    return p
+
+
+def test_patched_load_weights_collects_prequant_parts_in_any_order():
+    m = load(RADIANCE_INKLING2_MXFP4_DENSE_MODE="w4a16")
+    torch.manual_seed(9)
+    w = torch.randn(sum(SHARD_ROWS) + 3, K, dtype=torch.bfloat16)
+    qkvr = _qkvr_param()
+    params = {"model.layers.0.attn.qkvr.weight": qkvr,
+              "model.layers.0.attn.wo_ud.weight": torch.nn.Parameter(torch.zeros(32, K, dtype=torch.bfloat16)),
+              "lm_head.weight": torch.nn.Parameter(torch.zeros(64, K, dtype=torch.bfloat16))}
+    parts = qkvr_parts(m, w, [0, 1, 2, 4, 5])
+    names = {0: "wq_du", 1: "wr_du", 2: "gate_attn", 4: "wk_dv", 5: "wv_dv"}
+    ck = [(f"model.llm.layers.0.attn.{names[i]}.weight_{kind}", parts[i][kind if kind == "packed" else "scale"])
+          for i in parts for kind in ("scale", "packed")]
+    s0 = sum(SHARD_ROWS[:SINK])
+    ck.append(("model.llm.layers.0.attn.attn_sink_proj.weight", w[s0:s0 + SHARD_ROWS[SINK]]))  # stays bf16
+    wo = torch.randint(0, 255, (32, K // 2), dtype=torch.uint8)
+    head = torch.randint(0, 255, (64, K // 2), dtype=torch.uint8)
+    z = torch.zeros(32, K // 32, dtype=torch.uint8)
+    ck += [("model.llm.layers.0.attn.wo_ud.weight_scale", z), ("model.llm.layers.0.attn.wo_ud.weight_packed", wo),
+           ("model.llm.unembed.weight_packed", head), ("model.llm.unembed.weight_scale", torch.zeros(64, K // 32, dtype=torch.uint8)),
+           ("model.llm.layers.5.attn.wq_du.weight_packed", wo)]  # beyond the (truncated) layer count: skipped
+    ck.reverse()  # arbitrary order, as across shards
+    self, load_weights = _fake_model(params)
+    loaded = load_weights(self, iter(ck))
+    assert loaded == set(params)
+    got = self._mxfp4_shards
+    assert set(got) == {"model.layers.0.attn.qkvr.weight", "model.layers.0.attn.wo_ud.weight", "lm_head.weight"}
+    assert set(got["model.layers.0.attn.qkvr.weight"]) == {0, 1, 2, 4, 5}  # shard ids of the model's own _shards
+    assert torch.equal(got["model.layers.0.attn.qkvr.weight"][4]["packed"], parts[4]["packed"])
+    assert torch.equal(got["lm_head.weight"][None]["packed"], head) and set(got["model.layers.0.attn.wo_ud.weight"]) == {None}
+    assert torch.equal(qkvr.data[s0:s0 + SHARD_ROWS[SINK]], w[s0:s0 + SHARD_ROWS[SINK]])  # the sink went through the normal loader
+
+
+def test_patched_load_weights_still_rejects_unknown_packed_tensor():
+    self, load_weights = _fake_model({"model.layers.0.attn.wo_ud.weight": torch.nn.Parameter(torch.zeros(32, K, dtype=torch.bfloat16))})
+    bad = [("model.llm.layers.0.attn.not_a_tensor.weight_packed", torch.zeros(4, 4, dtype=torch.uint8))]
+    with pytest.raises(ValueError, match="Unexpected checkpoint tensor"):
+        load_weights(self, iter(bad))
+
+
+# ---------------------------------------------------------------------------
+# DSpark fold of a prequantized (stubbed) lm_head: the default gemv entry keeps only the kernel tiles
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("mode", ["gemv", "w4a16", "w4a8"])
+@pytest.mark.parametrize("n", [64, 77])  # 77: the last tile carries zero rows
+def test_dequant_rows_recovers_the_checkpoint_weight_from_any_mode(mode, n):
+    m = load(RADIANCE_INKLING2_MXFP4_DENSE_MODE=mode)
+    torch.manual_seed(11)
+    packed, scale_kn, _ = m.quantize_mxfp4(torch.randn(n, 128, dtype=torch.bfloat16))
+    ent = m._prequant_entry(packed, scale_kn.T.contiguous())
+    like = torch.nn.Parameter(torch.zeros(n, 128, dtype=torch.bfloat16)).data
+    like = m._stub(like)
+    rows = m.DequantRows(ent, n, like)
+    assert rows.shape == (n, 128) and rows.new_empty((n, 4)).shape == (n, 4)
+    got = torch.cat([rows[a:a + 32] for a in range(0, n, 32)])  # the fold's chunked reads
+    assert torch.equal(got, m.dequant_mxfp4(packed, scale_kn))
+
+
+def test_unpack_mx4_inverts_pack_mx4():
+    m = load()
+    torch.manual_seed(12)
+    packed, scale_kn, _ = m.quantize_mxfp4(torch.randn(70, 192, dtype=torch.bfloat16))
+    qt, st = m.pack_mx4(packed, scale_kn)
+    p2, s2 = m.unpack_mx4(qt, st)
+    assert torch.equal(p2[:70], packed) and torch.equal(s2[:, :70], scale_kn)
