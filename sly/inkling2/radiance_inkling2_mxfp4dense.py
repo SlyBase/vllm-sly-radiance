@@ -616,7 +616,10 @@ def maybe_release_shared_head(dflash_model, target_lm_head) -> bool:
     (`_apply_head`); a plain LogitsProcessor on the drafter is upgraded to the candidate/Inkling processor, while
     any custom/LoRA subclass without `_apply_head` keeps the bf16 head."""
     w = getattr(target_lm_head, "weight", None)
-    if not (ENABLED and FREE_DFLASH_HEAD) or w is None or _is_stub(w.data) or _key(w.data) not in _CACHE:
+    if w is None or _key(w.data) not in _CACHE:
+        return False
+    stub = _is_stub(w.data)  # prequantized checkpoint: there never was a bf16 head, the processors MUST use the tiles
+    if not stub and not (ENABLED and FREE_DFLASH_HEAD):
         return False
     lp = getattr(dflash_model, "logits_processor", None)
     clp = getattr(dflash_model, "candidate_logits_processor", None)
@@ -633,7 +636,12 @@ def maybe_release_shared_head(dflash_model, target_lm_head) -> bool:
                 pass
     procs = [lp, clp]
     if any(p is not None and "_apply_head" not in vars(type(p)) for p in procs) or procs[0] is None:
+        if stub:
+            raise RuntimeError("[radiance.inkling2.mxfp4dense] prequantized checkpoint has no bf16 lm_head, but a drafter "
+                               "logits processor reads it directly (custom/LoRA processor?)")
         return False
+    if stub:
+        return False  # nothing to release
     release_head(w)
     sys.stderr.write("[radiance.inkling2] dflash_head: released the dead shared bf16 lm_head\n")
     return True

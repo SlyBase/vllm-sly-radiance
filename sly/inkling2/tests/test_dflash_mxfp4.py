@@ -251,6 +251,23 @@ def test_release_without_candidate_processor_and_knob_off_and_unregistered():
     assert m.maybe_release_shared_head(ns(logits_processor=Inkling()), None) is False
 
 
+def test_prequant_stub_head_upgrades_plain_drafter_processor():
+    """A prequantized checkpoint has no bf16 head at all (stub from the start): the drafter's plain processor must
+    still be moved onto the MXFP4 head route, else it would read the stub."""
+    m = load(RADIANCE_INKLING2_MXFP4_DENSE="1")
+    head, d = head_and_draft(m, logits=LogitsProcessor, cand=Inkling, free=True)
+    assert m._is_stub(head.weight)
+    m.maybe_release_shared_head(d, head)
+    assert isinstance(d.logits_processor, Inkling)
+
+
+def test_prequant_stub_head_refuses_a_processor_without_the_mxfp4_route():
+    m = load(RADIANCE_INKLING2_MXFP4_DENSE="1")
+    head, d = head_and_draft(m, logits=LoRALogitsProcessor, free=True)
+    with pytest.raises(RuntimeError, match="bf16 lm_head"):
+        m.maybe_release_shared_head(d, head)
+
+
 def test_drafter_linear_compiles_without_graph_break():
     """The drafter runs inside torch.compile: the released stub must reach the op, not be read by dynamo."""
     m = load(RADIANCE_INKLING2_MXFP4_DENSE="1")
