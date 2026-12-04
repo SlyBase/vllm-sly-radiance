@@ -553,3 +553,11 @@ def test_verify_partial_build_needs_the_same_layers(src, tmp_path, codes):
     pack(src, out, codes=str(codes), layers=[0, 2], shard_gb=0.0001)
     assert check(out, src, codes=str(codes), layers=[0, 2]) == []
     assert check(out, src, codes=str(codes)) != []  # the full expectation has layer 1 and the head
+
+
+def test_layers_minus_one_selects_the_layer_less_tensors(src, tmp_path, codes):
+    out = tmp_path / "out"
+    P.main([str(src), str(out), "--codes", str(codes), "--layers=-1,2"])
+    got = read_all(out)
+    assert "model.llm.embed.weight" in got and "model.llm.unembed.weight_packed" in got
+    assert f"{L}.2.attn.wq_du.weight_packed" in got and not any(n.startswith(f"{L}.0.") for n in got)

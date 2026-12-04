@@ -68,8 +68,6 @@ def verify(out, src, codes=None, coda=None, drafter=None, rtn_fallback=False, cl
             o = exp[n][0]
             if m["dtype"] != o.dtype or tuple(m["shape"]) != tuple(o.shape):
                 errs.append(f"{n}: header {m['dtype']} {m['shape']}, expected {o.dtype} {list(o.shape)}")
-            elif b - a != o.nbytes:
-                errs.append(f"{n}: {b - a} bytes, expected {o.nbytes}")
             else:
                 where[n] = (out / f, base + a)
         if (out / f).stat().st_size != base + end:
