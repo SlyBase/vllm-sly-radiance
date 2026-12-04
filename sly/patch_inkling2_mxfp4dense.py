@@ -100,6 +100,50 @@ def main():
         "from radiance_inkling2_mxfp4dense import release_head",
         "inkling2 mxfp4dense: free the bf16 lm_head after the draft folded it (opt-in)",
     )
+    # --- prequantized checkpoint (<base>.weight_packed / .weight_scale): collected here per base and shard id,
+    #     assembled and registered in process_target (it knows the qkvr row layout) ---
+    apply(
+        ROOT / "nvidia/model.py",
+        "        loaded: set[str] = set()\n"
+        "        loaded_shards: set[tuple[str, int]] = set()\n",
+        "        loaded: set[str] = set()\n"
+        "        loaded_shards: set[tuple[str, int]] = set()\n"
+        "        self._mxfp4_shards: dict = {}  # base -> {shard_id | None: {\"packed\"|\"scale\": tensor}}\n",
+        "self._mxfp4_shards: dict",
+        "inkling2 mxfp4dense: prequant dict init in load_weights",
+    )
+    apply(
+        ROOT / "nvidia/model.py",
+        "                break\n"
+        "            if name not in params:\n",
+        "                break\n"
+        "            if name.endswith((\".weight_packed\", \".weight_scale\")) and name.rpartition(\"_\")[0] in params:\n"
+        "                base, _, kind = name.rpartition(\"_\")  # prequantized MXFP4: not a model parameter\n"
+        "                self._mxfp4_shards.setdefault(base, {}).setdefault(shard_id, {})[kind] = weight\n"
+        "                if shard_id is None:\n"
+        "                    loaded.add(base)\n"
+        "                else:\n"
+        "                    loaded_shards.add((base, shard_id))\n"
+        "                continue\n"
+        "            if name not in params:\n",
+        "self._mxfp4_shards.setdefault(base, {})",
+        "inkling2 mxfp4dense: intercept weight_packed/weight_scale in load_weights",
+    )
+    apply(
+        ROOT / "nvidia/dspark.py",
+        "        head.fold(self.lm_head.weight)\n",
+        "        head_weight = self.lm_head.weight\n"
+        "        if head_weight.data.stride(-1) == 0:  # stubbed (prequantized): fold row-wise from MXFP4\n"
+        "            from radiance_inkling2_mxfp4dense import _CACHE, _key, DequantRows\n"
+        "            ent = _CACHE.get(_key(head_weight.data))\n"
+        "            if ent is None:\n"
+        "                raise RuntimeError(\n"
+        "                    \"[radiance.inkling2.mxfp4dense] prequantized lm_head has no MXFP4 entry\")\n"
+        "            head_weight = DequantRows(ent, head_weight.shape[0], head_weight)\n"
+        "        head.fold(head_weight)\n",
+        "head_weight.data.stride(-1) == 0",
+        "inkling2 mxfp4dense: dequantize stubbed lm_head for the Markov fold",
+    )
 
 
 if __name__ == "__main__":

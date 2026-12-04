@@ -10,6 +10,11 @@ full benchmark tables in [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
 Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions before 0.1.0 belong to the
 upstream repositories (StillDeadcode/vllm-radiance, ggz14/radiance-vllm-mxfp4).
 
+## [Unreleased]
+
+### Added
+- **Inkling-2-Mini: serve a pre-quantized checkpoint** (dense MXFP4 `*.weight_packed`/`*.weight_scale` tensors, coda experts stored as NVFP4, DFlash2 drafter in `<model>/dflash2/`). `sly/patch_inkling2_mxfp4dense.py` collects the packed/scale tensors per base name and fused shard id in `Inkling2ForConditionalGeneration.load_weights` (any shard / arrival order; unknown names still raise); `process_target` lays the fused qkvr out by the attention's `split_sizes` (a bf16 `attn_sink_proj` part is quantized at load, pad rows zero), moves the parts to the weight's device and registers them straight into the MXFP4 entries (`register_prequant()`): no bf16 weight is allocated, nothing prequantized is requantized, no env knob needed. A DFlash drafter sharing the stubbed head is moved onto the MXFP4 head route (error if a processor cannot use it). Coda NVFP4 needs no code: `hf_quant_config.json` lists layers 20-23 as `nvfp4`. Measured on Swift-Inkling-2-Mini (GPTQ dense codes): dNLL +0.0108 vs +0.0304 for the load-time defaults; same kernels and bytes per decode step. Format: [docs/INKLING2-MINI.md](docs/INKLING2-MINI.md#pre-quantized-checkpoint).
+
 ## [1.15.6] - 2026-12-02
 
 ### Fixed
