@@ -349,7 +349,7 @@ def test_tensors_grouped_by_layer_in_order(src, tmp_path, codes):
     layers = [int(n.split(".")[3]) for n in order if n.startswith(f"{L}.")]
     assert layers == sorted(layers)
     first = next(i for i, n in enumerate(order) if n.startswith(f"{L}."))
-    assert not any(n.startswith(f"{L}.") for n in order[:first])  # layer-less tensors come first as one group
+    assert not any(not n.startswith(f"{L}.") for n in order[first:])  # layer-less tensors come first, as one group
 
 
 def test_aux_files_mtp_and_drafter_copied(src, tmp_path, drafter):
