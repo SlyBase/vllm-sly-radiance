@@ -70,6 +70,33 @@ With the entrypoint defaults the dense projections and the LM head are MXFP4 (`R
 "MXFP4 dense default"; `=0` = lossless bf16), and the experts run the exact NVFP4 / MXFP8 arithmetic of the model except the
 coda layers 20-23, which the entrypoint default requantizes to NVFP4 (`RADIANCE_INKLING2_CODA_FP4=1`, KLD 0.0033 nats, dPPL +0.26 %; `=0` = exact).
 
+## Pre-quantized checkpoint
+
+A checkpoint can carry the 4-bit weights itself: the server then neither quantizes them at load nor needs the bf16
+originals, so offline methods (GPTQ codes) survive bit for bit. Reference build:
+[`slybase/Swift-Inkling-2-Mini-MXFP4-GPTQ`](https://huggingface.co/slybase/Swift-Inkling-2-Mini-MXFP4-GPTQ).
+
+**Dense MXFP4** (`radiance_inkling2_mxfp4dense.py`, hook in `patch_inkling2_mxfp4dense.py`). Per module the safetensors hold
+`<module>.weight_packed` uint8 `[N, K/2]` (E2M1 codes, low nibble = even k, bit 3 = sign) and `<module>.weight_scale` uint8
+`[N, K/32]` (E8M0, bias 127) instead of `<module>.weight`. Modules: `model.llm.layers.N.attn.{wq_du, wr_du, gate_attn, wk_dv,
+wv_dv, wo_ud}` and `model.llm.unembed`. The fused `qkvr` is laid out by the attention's `split_sizes` in any shard / arrival
+order; a part the checkpoint keeps bf16 (`attn_sink_proj`, N = 24) is quantized at load, pad rows are zero. The codes are
+used as they are; no env knob is needed (the path turns the dispatch on). TP = 1.
+
+**Coda experts as NVFP4** (layers 20-23): stored with the tensors and layout of layers 0-19 and listed under a
+`compute_dtype: "nvfp4"` group in `hf_quant_config.json`. The stock model then builds NVFP4 layers; `RADIANCE_INKLING2_CODA_FP4`
+only converts MXFP8 layers and does nothing to them. `hf_quant_config.json` must not get a new compute dtype for the dense
+tensors (`Inkling2QuantConfig` accepts float32, bfloat16, mxfp8 and nvfp4 only).
+
+**Drafter in the checkpoint**: `<model>/dflash2/` (`config.json`, `model.safetensors`) is outside the root index and is not
+read as target weights; point `--speculative-config` `"model"` at it. With the drafter sharing the target's head, its logits
+processors use the MXFP4 head route (a processor without it is a load error: the checkpoint has no bf16 head).
+
+Measured 2026-12-04 (one R9700, image 1.15.6 + this loader, Swift-Inkling-2-Mini, quality against the exact checkpoint,
+15,627 teacher-forced tokens): image defaults (dense RTN + coda RTN at load) dNLL +0.0304, KL 0.0408, top-1 93.2 %;
+pre-quantized GPTQ dense + coda NVFP4 dNLL +0.0108, KL 0.0297, top-1 94.5 %. Decode time per update is the same as with
+the load-time path (same kernels, same bytes).
+
 ## Default decode profile (SLAK + adaptive k, lossless subset)
 
 `radiance_entrypoint.sh` exports `RADIANCE_INKLING2_CODA_FP4=1` and `RADIANCE_INKLING2_MXFP4_DENSE=1` for every Inkling model (any drafter; both lossy, see the
