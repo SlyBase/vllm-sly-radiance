@@ -382,6 +382,7 @@ def register_prequant(p: torch.nn.Parameter, packed: torch.Tensor, scale: torch.
         f"packed {tuple(packed.shape)} != [N={w.shape[0]}, K/2={w.shape[1] // 2}]"
     assert scale.shape[0] == w.shape[0] and scale.shape[1] == w.shape[1] // 32, \
         f"scale {tuple(scale.shape)} != [N={w.shape[0]}, K/32={w.shape[1] // 32}]"
+    packed, scale = packed.to(w.device), scale.to(w.device)
     view = _stub(w) if free else w
     ent = _prequant_entry(packed, scale)
     _CACHE[_key(view)] = ent
@@ -465,7 +466,7 @@ def _assemble(name, parts, w, sizes=None):
         if "packed" not in t or "scale" not in t:
             raise ValueError(f"{name}[{sid}]: weight_packed/weight_scale pair incomplete in the checkpoint")
     if None in parts:
-        return parts[None]["packed"], parts[None]["scale"]
+        return parts[None]["packed"].to(w.device), parts[None]["scale"].to(w.device)
     packed, scale, off = [], [], 0
     for sid, n in enumerate(sizes):
         if sid in parts:
@@ -476,8 +477,8 @@ def _assemble(name, parts, w, sizes=None):
             s = s_kn.T.contiguous()
         else:  # alignment pad rows, never read
             p, s = w.new_zeros((n, w.shape[1] // 2), dtype=torch.uint8), w.new_zeros((n, w.shape[1] // 32), dtype=torch.uint8)
-        packed.append(p)
-        scale.append(s)
+        packed.append(p.to(w.device))  # checkpoint parts arrive on CPU, the weight lives on the GPU
+        scale.append(s.to(w.device))
         off += n
     return torch.cat(packed), torch.cat(scale)
 

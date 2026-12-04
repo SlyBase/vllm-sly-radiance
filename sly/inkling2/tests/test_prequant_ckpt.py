@@ -507,3 +507,14 @@ def test_unpack_mx4_inverts_pack_mx4():
     qt, st = m.pack_mx4(packed, scale_kn)
     p2, s2 = m.unpack_mx4(qt, st)
     assert torch.equal(p2[:70], packed) and torch.equal(s2[:, :70], scale_kn)
+
+
+def test_assemble_moves_checkpoint_parts_to_the_weight_device():
+    """Checkpoint parts arrive on CPU, the weight (and quantized/pad rows) live on the GPU: cat must not mix devices."""
+    M = load()
+    K = 64
+    w = torch.empty((4 + 8, K), dtype=torch.bfloat16, device="meta")   # 1 checkpoint part (4 rows) + 8 pad rows
+    part = {"packed": torch.zeros((4, K // 2), dtype=torch.uint8), "scale": torch.zeros((4, K // 32), dtype=torch.uint8)}
+    sizes = [4] + [0] * 5 + [8]
+    p, s = M._assemble("x.qkvr.weight", {0: part}, w, sizes)
+    assert p.device.type == "meta" and s.device.type == "meta" and p.shape == (12, K // 2)
