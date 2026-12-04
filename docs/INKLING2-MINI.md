@@ -74,7 +74,7 @@ coda layers 20-23, which the entrypoint default requantizes to NVFP4 (`RADIANCE_
 
 A checkpoint can carry the 4-bit weights itself: the server then neither quantizes them at load nor needs the bf16
 originals, so offline methods (GPTQ codes) survive bit for bit. Reference build:
-[`slybase/Swift-Inkling-2-Mini-MXFP4-GPTQ`](https://huggingface.co/slybase/Swift-Inkling-2-Mini-MXFP4-GPTQ).
+[`slybase/Swift-Inkling-2-Mini-MXFP4-GPTQ-DFlash2`](https://huggingface.co/slybase/Swift-Inkling-2-Mini-MXFP4-GPTQ-DFlash2).
 
 **Dense MXFP4** (`radiance_inkling2_mxfp4dense.py`, hook in `patch_inkling2_mxfp4dense.py`). Per module the safetensors hold
 `<module>.weight_packed` uint8 `[N, K/2]` (E2M1 codes, low nibble = even k, bit 3 = sign) and `<module>.weight_scale` uint8
