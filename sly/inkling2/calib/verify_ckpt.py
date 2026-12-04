@@ -84,7 +84,7 @@ def verify(out, src, codes=None, coda=None, drafter=None, rtn_fallback=False, cl
             with open(path, "rb") as f:
                 f.seek(start + pos[i])
                 if f.read(len(chunk)) != chunk:
-                    errs.append(f"{it.outs[i].name}: bytes differ from the {it.cls} source near byte {pos[i]}")
+                    errs.append(f"{it.outs[i].name}: bytes differ from the {it.cls} source in the block at byte {pos[i]}")
                     break
             pos[i] += len(chunk)
 
