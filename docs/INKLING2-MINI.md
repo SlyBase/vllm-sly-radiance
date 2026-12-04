@@ -70,6 +70,47 @@ With the entrypoint defaults the dense projections and the LM head are MXFP4 (`R
 "MXFP4 dense default"; `=0` = lossless bf16), and the experts run the exact NVFP4 / MXFP8 arithmetic of the model except the
 coda layers 20-23, which the entrypoint default requantizes to NVFP4 (`RADIANCE_INKLING2_CODA_FP4=1`, KLD 0.0033 nats, dPPL +0.26 %; `=0` = exact).
 
+## Pre-quantized checkpoint
+
+A checkpoint can carry the 4-bit weights itself, so the server neither quantizes at load nor needs the bf16 originals.
+Three parts, each independent:
+
+**1. Dense MXFP4** (`radiance_inkling2_mxfp4dense.py`, hooks in `patch_inkling2_mxfp4dense.py`). Per module, the safetensors
+hold `<module>.weight_packed` and `<module>.weight_scale` instead of `<module>.weight`:
+
+| Tensor | dtype | shape | meaning |
+|---|---|---|---|
+| `<module>.weight_packed` | uint8 | `[N, K/2]` | E2M1 codes, low nibble = even k, bit 3 = sign, magnitudes 0, .5, 1, 1.5, 2, 3, 4, 6 |
+| `<module>.weight_scale` | uint8 | `[N, K/32]` | E8M0, biased 127, scale `2**(e-127)` per 32 k |
+
+Modules (checkpoint names, layers 0..23): `model.llm.layers.N.attn.{wq_du, wr_du, gate_attn, attn_sink_proj, wk_dv, wv_dv}`
+(all six, or none: they fuse into one `qkvr`; a partial set is a load error), `model.llm.layers.N.attn.wo_ud`,
+`model.llm.unembed`. Rows `N` and `K` are the bf16 tensor's shape. The codes are used bit for bit (any codes, GPTQ included).
+Everything else (router `mlp.gate`, controllers, norms, embeddings, visual, experts) keeps its normal name and dtype.
+TP=1. `config.json` and `hf_quant_config.json` are not read for the dense part: the tensor names decide.
+
+**2. Coda experts as NVFP4** (layers 20-23). Store them like layers 0-19 (`model.llm.layers.N.mlp.experts.` +):
+`w13_weight` u8 `[128, 2304, 1152]`, `w13_weight_scale` float8_e4m3fn `[128, 2304, 144]`, `w13_weight_amax` f32 `[128]`,
+`w13_weight_outer_scale_denominator` f32 `[1]` (2688), `w2_weight` u8 `[128, 2304, 576]`, `w2_weight_scale`
+float8_e4m3fn `[128, 2304, 72]`, `w2_weight_amax` f32 `[128]`, `w2_weight_outer_scale_denominator` f32 `[1]`; and list
+the layer's `...mlp.experts.w13_weight` under a `model.parameter_groups[]` entry with `compute_dtype: "nvfp4"` in
+`hf_quant_config.json` (vLLM's `Inkling2QuantConfig` builds an MXFP8 layer only for names listed with `compute_dtype:
+"mxfp8"`). A stale `hf_quant_config.json` that still lists them as `mxfp8` fails at load (`checkpoint dtype uint8 !=
+float8_e4m3fn`). `RADIANCE_INKLING2_CODA_FP4` (entrypoint default `1`) only converts MXFP8 layers: nothing happens to these.
+
+**3. DFlash2 drafter in the checkpoint.** Put the drafter in `<model>/dflash2/` (`config.json`, `model.safetensors`).
+`radiance_entrypoint.sh` rewrites `--speculative-config` when its `method` is `dflash` and it has no `model` (or `model`
+is the target path) to `"model": "<model>/dflash2"`. An explicit other `model`, other methods and unparsable JSON pass
+through byte for byte. Serve: `--model <dir> --speculative-config '{"method":"dflash","num_speculative_tokens":7,"draft_sample_method":"probabilistic","attention_backend":"TRITON_ATTN","kv_cache_dtype":"auto"}'`.
+
+**Environment**: none required. The entrypoint exports `RADIANCE_INKLING2_MXFP4_DENSE=1` (it then also quantizes tensors
+left bf16 and the bf16 drafter, RTN) and `RADIANCE_INKLING2_CODA_FP4=1` (no-op here) as for any Inkling model; `..._MODE`
+(`gemv`) as before. Do not set `--safetensors-load-strategy eager` (it reads a whole shard file into RAM; the default
+iterator memory-maps one file at a time and the loader keeps only 4-bit tensors, on the GPU).
+
+Offline tools for building such a checkpoint: `sly/inkling2/calib/` (`gptq_mx4.py`, `calibrate.py`, `experts4.py`, `kld_decode.py`).
+Tests: `test_prequant_ckpt.py`, `test_prequant_loader.py`, `test_prequant_coda.py`, `test_entrypoint_dflash2_dir.py`.
+
 ## Default decode profile (SLAK + adaptive k, lossless subset)
 
 `radiance_entrypoint.sh` exports `RADIANCE_INKLING2_CODA_FP4=1` and `RADIANCE_INKLING2_MXFP4_DENSE=1` for every Inkling model (any drafter; both lossy, see the

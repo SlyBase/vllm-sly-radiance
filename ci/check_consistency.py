@@ -30,7 +30,8 @@ NO_BUMP_SUFFIXES = (".md",)
 # sly/, but never executed by a build step and not part of the final image (only /opt/vllm is).
 NO_BUMP_GLOBS = ("sly/bench_*.py", "sly/check_*.py", "sly/mxfp4/bench_*.py", "sly/mxfp4/check_*.py",
                 "sly/w4a16/bench_*.py", "sly/w4a16/tests/*",
-                "sly/tests/*.py", "sly/inkling2/tests/*", "sly/kvq/*.py")   # kvq: CPU reference of the KV-cache roadmap, offline only
+                "sly/tests/*.py", "sly/inkling2/tests/*", "sly/kvq/*.py",   # kvq: CPU reference of the KV-cache roadmap, offline only
+                 "sly/inkling2/calib/*")   # calib: GPTQ / expert-requantization / KLD tools, run by hand
 
 failures = []
 

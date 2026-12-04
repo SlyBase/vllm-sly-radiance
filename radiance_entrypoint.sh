@@ -106,6 +106,37 @@ for ((_i=1; _i<=$#; _i++)); do
     --max-model-len) _j=$((_i+1)); _ctx="${!_j-}" ;;
   esac
 done
+# DFlash2 drafter shipped inside the checkpoint (`<target>/dflash2/config.json`, a local target): `--speculative-config`
+# with method dflash and no "model" (or "model" = the target itself) drafts with that subfolder. Every other config,
+# and any JSON that does not parse, is passed through byte for byte. Only a target that has the folder pays for python.
+_dflash2_cfg() {
+  python3 -I -c '
+import json, os, sys
+t, raw = sys.argv[1:3]
+try:
+    c = json.loads(raw)
+    own = c.get("model")
+    if str(c.get("method", "")).lower() == "dflash" and (not own or os.path.realpath(own) == os.path.realpath(t)):
+        c["model"] = os.path.join(t.rstrip("/"), "dflash2")
+        raw = json.dumps(c)
+except Exception:
+    pass
+print(raw)' "$1" "$2" 2>/dev/null || printf '%s\n' "$2"
+}
+if [ -n "$_target" ] && [ -f "$_target/dflash2/config.json" ]; then
+  _new=(); _prev=""
+  for _a in "$@"; do
+    case "$_a" in
+      --speculative-config=*|--speculative_config=*) _v="${_a%%=*}=$(_dflash2_cfg "$_target" "${_a#*=}")" ;;
+      *) case "$_prev" in
+           --speculative-config|--speculative_config) _v="$(_dflash2_cfg "$_target" "$_a")" ;;
+           *) _v="$_a" ;;
+         esac ;;
+    esac
+    _new+=("$_v"); _prev="$_a"
+  done
+  set -- ${_new[@]+"${_new[@]}"}
+fi
 _cfg=""
 [ -f "$_target/config.json" ] && _cfg=$(python3 -I -c 'import json,sys;c=json.load(open(sys.argv[1]));print(c.get("model_type"),c.get("architectures"))' "$_target/config.json" 2>/dev/null)
 case "${_target,,} ${_cfg,,} ${_parser,,}" in

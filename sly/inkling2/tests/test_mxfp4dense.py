@@ -18,7 +18,8 @@ MODNAME = "radiance_inkling2_mxfp4dense"
 
 def load(**env):
     for k in ("RADIANCE_INKLING2_MXFP4_DENSE", "RADIANCE_INKLING2_MXFP4_DENSE_MODE",
-              "RADIANCE_INKLING2_MXFP4_DENSE_CLIP", "RADIANCE_INKLING2_MXFP4_DENSE_MIN_N"):
+              "RADIANCE_INKLING2_MXFP4_DENSE_CLIP", "RADIANCE_INKLING2_MXFP4_DENSE_MIN_N",
+              "RADIANCE_INKLING2_HESSIAN"):
         os.environ.pop(k, None)
     os.environ.update(env)
     sys.modules.pop(MODNAME, None)

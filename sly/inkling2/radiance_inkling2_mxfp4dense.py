@@ -39,22 +39,22 @@ per-row reference exponent wref [N] = max block exponent (the folded W4A8 kernel
 ## Prequantized dense-MXFP4 checkpoint
 
 A checkpoint can ship *already-quantized* dense MXFP4 weights instead of bf16, produced by
-`scripts/ink_dense_mxfp4.py` (same quantizer, bit-identical to `quantize_mxfp4` RTN). It is
-detected by the config key `mxfp4_dense` or by `*.weight_packed`/`*.weight_scale` tensors:
+an offline packer (RTN = `quantize_mxfp4`, or GPTQ codes from `calib/gptq_mx4.py`: any codes are loaded
+bit for bit). It is detected by the `*.weight_packed`/`*.weight_scale` tensors (TP=1):
 
-- `model.llm.layers.N.attn.{wq_du,gate_attn,wk_dv,wv_dv,wr_du}.weight` (N=0..23) and
+- `model.llm.layers.N.attn.{wq_du,wr_du,gate_attn,attn_sink_proj,wk_dv,wv_dv,wo_ud}.weight` (N=0..23; the six qkvr
+  shards are all packed or none) and
   `model.llm.unembed.weight` each get `<base>.weight_packed` uint8 [N, K/2] (low nibble = even k,
   bit 3 = sign, E2M1 magnitudes 0,.5,1,1.5,2,3,4,6) and `<base>.weight_scale` uint8 [N, K/32]
   (E8M0, biased 127, scale 2**(e-127)).
 - The checkpoint stores scale as [N, K/32]; the in-memory layout is [K/32, N] -- transpose on load.
 - Everything else (experts NVFP4/MXFP8, router `mlp.gate`, controllers, norms, embed, visual, mtp)
   keeps its original bf16/NVFP4 name+bytes.
-- `config.json` has an extra top-level key `mxfp4_dense` (marker) and the unchanged modelopt
-  NVFP4 `quantization_config`; `hf_quant_config.json` is stale for dense tensors (ignore).
+- `hf_quant_config.json` says nothing about the dense tensors (it is read for the experts only).
 
 At load, `sly/patch_inkling2_mxfp4dense.py` intercepts `weight_packed`/`weight_scale` in
 `Inkling2ForConditionalGeneration.load_weights` before the dtype/param lookup, merges fused qkvr
-shards along N in shard order (padding rows to the full weight shape -- those rows are never read),
+shards along N in shard order (a partial shard set raises; padding rows to the full weight shape -- those rows are never read),
 and loads the packed/scale copies straight into the MXFP4 entries via `register_prequant()`:
 **no bf16 weight is allocated and no requantization happens**. The env knob is *not* required;
 the path is mandatory for a prequantized checkpoint. A missing HIP GEMV `.so` falls back to w4a8;
@@ -73,6 +73,7 @@ import sys
 import torch
 
 ENABLED = os.environ.get("RADIANCE_INKLING2_MXFP4_DENSE", "0") == "1"
+HESSIAN = os.environ.get("RADIANCE_INKLING2_HESSIAN", "0") == "1"  # calibration run: collect x^T x, stay bf16
 _KNOB = ENABLED  # the user's explicit opt-in; a prequantized checkpoint sets ENABLED itself (see process_target)
 # the bf16 DFlash/DFlash2 drafter's transformer linears: on with the dense knob, or alone (e.g. a Qwen target)
 DFLASH_MXFP4 = os.environ.get("RADIANCE_DFLASH_MXFP4", "1" if ENABLED else "0") == "1"
@@ -98,6 +99,9 @@ _mx = None  # radiance_inkling2_mx4 (gemv mode), resolved once at load; False = 
 _scratch_ready = False
 _STATS = [0, 0]  # weights registered, bytes of their MXFP4 copies (the proof line printed at load)
 _SCRATCH_KEEP = []  # holds the decode scratch tensors alive for the process
+_NAMES: dict = {}  # HESSIAN: _key of a weight (or row slice) -> (name, first row, rows)
+_H: dict = {}  # HESSIAN: name -> {(first row, rows): [K, K] fp32 sum of x^T x}
+_TARGET = None  # HESSIAN: the model process_target saw (the in-process quantizer reads its weights)
 
 
 def _resolve_op():
@@ -463,6 +467,81 @@ def _qkvr_rows(attn):
     return [(0, sum(attn.q_side_splits)), (q_side, kv), (q_side + kv, kv)]
 
 
+def target_weights(model):
+    """(name, bf16 parameter, row slices linear() takes of it, free) of every target weight that goes through
+    linear() / the head; the names are the Hessian keys and the keys of the offline codes file."""
+    for mname, m in model.named_modules():
+        if hasattr(m, "qkvr") and hasattr(m, "wo_ud"):
+            yield f"{mname}.qkvr.weight", m.qkvr.weight, _qkvr_rows(m), True
+            yield f"{mname}.wo_ud.weight", m.wo_ud.weight, (), True
+    # LoRA swaps in the stock LogitsProcessor, which reads the bf16 head itself: leave that one alone
+    if "_apply_head" in vars(type(model.logits_processor)):
+        yield "lm_head.weight", model.lm_head.weight, (), False
+
+
+def _name_for_hessians(model) -> None:
+    global _TARGET
+    _TARGET = model
+    for name, p, rows, _ in target_weights(model):
+        w = p.data
+        _NAMES[_key(w)] = (name, 0, w.shape[0])
+        for r0, n in rows:
+            _NAMES[_key(w[r0:r0 + n])] = (name, r0, n)
+
+
+@torch.no_grad()
+def _collect(x: torch.Tensor, weight: torch.Tensor) -> None:
+    ent = _NAMES.get(_key(weight))
+    if ent is None:
+        return
+    x2 = x.reshape(-1, x.shape[-1])
+    h = _H.setdefault(ent[0], {}).get(ent[1:])
+    if h is None:
+        h = _H[ent[0]][ent[1:]] = torch.zeros((x2.shape[1],) * 2, dtype=torch.float32, device=x.device)
+    for a in range(0, x2.shape[0], 4096):  # bounds the fp32 copy
+        xc = x2[a:a + 4096].float()
+        h.addmm_(xc.T, xc)
+
+
+def hessians() -> dict:
+    """{weight name: {(first row, rows): H [K, K] fp32}} collected so far (RADIANCE_INKLING2_HESSIAN=1)."""
+    return _H
+
+
+def target_model():
+    return _TARGET
+
+
+def save_hessians(path) -> None:
+    from safetensors.torch import save_file
+    save_file({f"{name}@{r0}:{n}": h.contiguous() for name, per in _H.items() for (r0, n), h in per.items()},
+              str(path))
+
+
+def load_hessians(path) -> dict:
+    from safetensors.torch import load_file
+    out: dict = {}
+    for key, h in load_file(str(path)).items():
+        name, span = key.rsplit("@", 1)
+        r0, n = map(int, span.split(":"))
+        out.setdefault(name, {})[(r0, n)] = h
+    return out
+
+
+def save_codes(path, tensors: dict) -> None:
+    """Write {weight name: (packed [N, K/2] u8, scale [K/32, N] u8)} as <path>/dense.safetensors, keys
+    "<name>.packed" / "<name>.scale" (quantize_mxfp4's own layout). Offline: the checkpoint packer turns these into
+    `<module>.weight_packed` / `<module>.weight_scale` ([N, K/32], i.e. scale.T)."""
+    from pathlib import Path
+
+    from safetensors.torch import save_file
+    flat = {}
+    for name, (packed, scale) in tensors.items():
+        flat[f"{name}.packed"], flat[f"{name}.scale"] = packed.contiguous(), scale.contiguous()
+    Path(path).mkdir(parents=True, exist_ok=True)
+    save_file(flat, str(Path(path) / "dense.safetensors"), metadata={"format": "mxfp4-e2m1-e8m0-g32-v1"})
+
+
 def process_target(model) -> None:
     """Load-time hook of Inkling2ForConditionalGeneration: quantize + release every attention qkvr / wo_ud
     (the weights ops.linear.linear() gets), quantize the lm_head and KEEP it (see release_head).
@@ -473,6 +552,12 @@ def process_target(model) -> None:
     happens. The env knob is *not* required for this path; it is mandatory.
     """
     global MODE, ENABLED, DFLASH_MXFP4
+    if HESSIAN:
+        if ENABLED:
+            raise ValueError("RADIANCE_INKLING2_HESSIAN=1 collects from the bf16 model: "
+                             "RADIANCE_INKLING2_MXFP4_DENSE must be 0")
+        _name_for_hessians(model)
+        return
     prequant = getattr(model, "_mxfp4_prequant", None) or {}
     if prequant:
         # Mandatory path: the stubbed weights have no bf16, so the dispatch must be on without the env knob
@@ -647,6 +732,8 @@ def mxfp4_dense_linear(x: torch.Tensor, weight: torch.Tensor, out: torch.Tensor 
                        bias: torch.Tensor | None = None, dtype: torch.dtype | None = None):
     """x @ weight.T via the MXFP4 copy registered for `weight`; None = not ours (caller runs bf16).
     `dtype` (default bf16): result dtype, fp32 straight from the kernel's accumulator in gemv mode."""
+    if HESSIAN:  # calibration run: record x^T x, the bf16 path below still runs (ENABLED is off)
+        _collect(x, weight)
     if not (ENABLED or DFLASH_MXFP4) or weight.ndim != 2:
         return None
     n, k = weight.shape

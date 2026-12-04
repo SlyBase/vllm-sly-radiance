@@ -13,7 +13,12 @@ upstream repositories (StillDeadcode/vllm-radiance, ggz14/radiance-vllm-mxfp4).
 ## [Unreleased]
 
 ### Added
-- **Inkling-2-Mini: serve a pre-quantized dense-MXFP4 checkpoint** (`config.json` key `mxfp4_dense` or `*.weight_packed`/`*.weight_scale` tensors). `sly/patch_inkling2_mxfp4dense.py` intercepts `weight_packed`/`weight_scale` in `Inkling2ForConditionalGeneration.load_weights`, merges fused qkvr shards along N, and loads the packed/scale copies straight into the MXFP4 entries via `register_prequant()` -- no bf16 weight is allocated and no requantization happens. The env knob is not required for this path; it is mandatory. The DSpark Markov fold dequantizes the stubbed lm_head from the MXFP4 entry (`dequant_mxfp4`) so `fold(dequant)` matches folding the bf16 head. CPU tests in `sly/inkling2/tests/test_prequant_ckpt.py` cover round-trip vs load-time `quantize_mxfp4`, fused qkvr concatenation, head fold equality, and bf16-checkpoint unchanged behaviour.
+- **Inkling-2-Mini: serve a pre-quantized checkpoint (dense MXFP4 codes, NVFP4 coda experts, DFlash2 drafter inside).** Nothing is requantized at load, so GPTQ codes survive bit for bit.
+  - Dense: `<module>.weight_packed` u8 `[N, K/2]` + `<module>.weight_scale` u8 E8M0 `[N, K/32]` (bias 127) for the 6 shards of every `qkvr` (`wq_du, wr_du, gate_attn, attn_sink_proj, wk_dv, wv_dv`), `wo_ud` and `model.llm.unembed`. `sly/patch_inkling2_mxfp4dense.py` intercepts them in `load_weights`, moves each tensor to the GPU as the safetensors iterator yields it (one shard file at a time, no bf16/fp32 copy of the dense weights), and registers them straight into the MXFP4 entries. A `qkvr` with only some shards packed is a load error (a missing shard shifts every later row). The knob is not needed (the path turns the dispatch on); tensors left bf16 stay bf16. TP=1.
+  - Fixed on the way: the k/v row slices of a prequantized `qkvr` in `gemv` mode (start rows not a multiple of 16) sliced the scale by columns.
+  - Coda experts: layers 20-23 stored as NVFP4 (same tensors as layers 0-19) are served as NVFP4 by the stock model once `hf_quant_config.json` lists them under `compute_dtype: nvfp4`; `RADIANCE_INKLING2_CODA_FP4` only touches MXFP8 layers and is a no-op for them.
+  - DFlash2: with `<model>/dflash2/config.json` present, `--speculative-config` with `method: dflash` and no `model` (or `model` = the target path) drafts with `<model>/dflash2` (`radiance_entrypoint.sh`); every other config passes through unchanged.
+  - Offline tools (`sly/inkling2/calib/`, not in the image): `gptq_mx4.py` (GPTQ on the MXFP4 grid), `calibrate.py` (Hessian collection, `RADIANCE_INKLING2_HESSIAN=1`), `experts4.py` (MXFP8 -> NVFP4 layout), `kld_decode.py` (held-out decode KLD).
 
 ## [1.15.6] - 2026-12-02
 
