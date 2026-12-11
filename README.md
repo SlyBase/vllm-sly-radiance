@@ -1,5 +1,25 @@
 # vllm-sly-radiance
 
+> [!IMPORTANT]
+> **This project is discontinued.**
+>
+> First of all: thank you. To everyone who pulled the images, opened issues, sent benchmark numbers, argued with me about KLD
+> and cheered from the sidelines: your feedback made this project far better than I could have made it alone, and building it
+> with you has been a real joy.
+>
+> Why I'm stopping: getting Qwen4 quantized well took much longer than I expected. In the meantime, other engines have grown
+> up that are carried by many more people, and keeping a fast vLLM fork alive as a solo project has become more work than one
+> person can do well.
+>
+> I'm not leaving, though. From now on I'll be contributing actively to **TensorFold** and **Radiance**, so a lot of what we
+> learned here will live on there.
+>
+> **Where to go next**
+> - Staying on vLLM: [Paiton vLLM plugin](https://github.com/Eliovp-BV/paiton-vllm-plugin)
+> - Trying a different engine: [TensorFold](https://github.com/ashhart/TensorFold) or [Radiance](https://codeberg.org/StillDeadcode/radiance)
+>
+> The existing images and releases stay available, but they will not receive updates anymore.
+
 [![Release](https://img.shields.io/github/v/release/SlyBase/vllm-sly-radiance?label=release)](https://github.com/SlyBase/vllm-sly-radiance/releases/latest)
 [![Image](https://img.shields.io/badge/ghcr.io-1.13.4--rocm10.1-blue?logo=docker)](https://github.com/SlyBase/vllm-sly-radiance/pkgs/container/vllm-sly-radiance)
 [![CI](https://github.com/SlyBase/vllm-sly-radiance/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/SlyBase/vllm-sly-radiance/actions/workflows/ci.yml)
